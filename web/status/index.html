@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f4">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Track your order · Inventory Plus</title>
+  <link rel="stylesheet" href="./status.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/config.js"></script>
+  <script src="./status.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Inventory Plus</p>
+      <h1>Track your order</h1>
+      <p class="muted">Your order's latest progress appears here.</p>
+    </header>
+    <p id="message" class="message" role="status">Loading your order…</p>
+    <div id="order" hidden>
+      <section class="card" aria-label="Order status">
+        <div class="card-top">
+          <div>
+            <p class="muted">Order number</p>
+            <p id="order-number" class="order-number"></p>
+          </div>
+          <span id="status-pill" class="pill"></span>
+        </div>
+        <ol id="stages" class="stage-list" aria-label="Order stages"></ol>
+      </section>
+      <section class="card" aria-label="Item progress">
+        <h2>Item progress</h2>
+        <div class="progress-label"><span>Items prepared</span><strong id="progress-count">0/0</strong></div>
+        <div class="progress-track" role="progressbar" aria-label="Items prepared" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill" class="progress-fill"></div></div>
+        <div id="items" style="margin-top: 18px"></div>
+      </section>
+      <a id="view-receipt" class="receipt-link" target="_blank" rel="noopener noreferrer" hidden>View Receipt</a>
+      <div class="footer"><span id="last-updated"></span><button id="refresh" type="button">Refresh now</button></div>
+    </div>
+  </main>
+</body>
+</html>

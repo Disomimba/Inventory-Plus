@@ -3555,7 +3555,7 @@ class _PosCartPageState extends State<PosCartPage> {
 
   void _showOrderTrackingQR(String orderId, String token) {
     final trackingUrl = Uri.https(
-      'inventoryplusreceipt.netlify.app',
+      'inventory-plus-one.vercel.app',
       '/status/',
       {'token': token},
     ).toString();
