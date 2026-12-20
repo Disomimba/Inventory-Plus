@@ -193,13 +193,6 @@ class _ActiveStaffButtonState extends State<ActiveStaffButton> {
                           users: _cashiers,
                           emptyMessage: 'No cashier is active right now.',
                         ),
-                        const SizedBox(height: 16),
-                        _buildStaffSection(
-                          title: 'Active Helpers',
-                          icon: LucideIcons.clipboardList,
-                          users: _helpers,
-                          emptyMessage: 'No helper is active right now.',
-                        ),
                       ],
                     ),
                   ),

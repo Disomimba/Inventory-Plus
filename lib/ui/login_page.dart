@@ -1312,7 +1312,8 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
   final _focusNode2 = FocusNode();
 
   int _step = 0; // 0: username, 1: verification, 2: new password
-  String _recoveryChannel = 'sms';
+  // Lite: recover by email or security questions (no SMS).
+  String _recoveryChannel = 'email';
   List<String> _questionIds = const [];
   int _questionAttemptsLeft = 3;
   String? _questionError;
@@ -1391,49 +1392,6 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
     }
   }
 
-  Future<void> _switchToSms() async {
-    final username = _recoveryUsername;
-    if (_isLoading || username == null) return;
-    setState(() => _isLoading = true);
-    final requestedAt = _now;
-    try {
-      final challengeId = await _authService.requestPasswordRecovery(
-        username,
-        'sms',
-      );
-      if (!mounted) return;
-      setState(() {
-        _recoveryChannel = 'sms';
-        _recoveryChallengeId = challengeId;
-        _recoveryResetToken = null;
-        _questionIds = const [];
-        _questionError = null;
-        for (final answer in _questionAnswers) {
-          answer.clear();
-        }
-        _controller.clear();
-        _startOtpClock(requestedAt);
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _focusNode1.requestFocus();
-      });
-    } catch (error, stackTrace) {
-      AppLogger.error(
-        'Switch to SMS recovery failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        AppToast.error(
-          context,
-          AppErrorMapper.message(error, fallback: AppErrorCategory.server),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
   List<String> get _stepTitles => [
     'Find your account',
     _recoveryChannel == 'questions'
@@ -1492,98 +1450,6 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
   //     });
   //   }
   // }
-
-  String _maskEmail(String? email) {
-    if (email == null || !email.contains('@')) return '';
-    final parts = email.split('@');
-    final username = parts[0];
-    final domain = parts[1];
-
-    if (username.isEmpty) return '*@$domain';
-    if (username.length <= 2) return '${username[0]}*@$domain';
-
-    final masked =
-        username[0] +
-        '*' * (username.length - 2) +
-        username[username.length - 1];
-    return '$masked@$domain';
-  }
-
-  void _showContactAdminDialog(BuildContext navContext) {
-    showDialog(
-      context: navContext,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Container(
-          width: 360,
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  LucideIcons.userX,
-                  color: Colors.blue.shade600,
-                  size: 32,
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                "Contact Your Administrator",
-                style: TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'Outfit',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                "Staff accounts cannot reset their password here. Please contact your admin to reset your password.",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.grey.shade600,
-                  fontSize: 13,
-                  height: 1.5,
-                  fontFamily: 'Outfit',
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _blue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text(
-                    "Got it",
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'Outfit',
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Future<void> _nextStep() async {
     final input = _controller.text.trim();
@@ -1651,7 +1517,7 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
               _questionAttemptsLeft--;
               _questionError = _questionAttemptsLeft > 0
                   ? 'Those answers do not match. $_questionAttemptsLeft attempts left.'
-                  : 'Verification ended. Start again or use SMS.';
+                  : 'Verification ended. Start again or use email.';
             });
             return;
           }
@@ -2043,23 +1909,7 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
-            if (MediaQuery.sizeOf(context).width < 380)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _recoveryChannelOption('email', 'Email'),
-                  const SizedBox(height: 10),
-                  _recoveryChannelOption('sms', 'SMS'),
-                ],
-              )
-            else
-              Row(
-                children: [
-                  Expanded(child: _recoveryChannelOption('email', 'Email')),
-                  const SizedBox(width: 14),
-                  Expanded(child: _recoveryChannelOption('sms', 'SMS')),
-                ],
-              ),
+            _recoveryChannelOption('email', 'Email'),
             const SizedBox(height: 10),
             _recoveryChannelOption('questions', 'Security questions'),
           ] else if (_step == 1) ...[
@@ -2212,8 +2062,6 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
 
           Builder(
             builder: (context) {
-              final showSmsSwitch =
-                  _step == 1 && _recoveryChannel == 'questions';
               final actions = <Widget>[
                 OutlinedButton(
                   onPressed: _isLoading ? null : _goBackOrCancel,
@@ -2282,43 +2130,11 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
                         ),
                 ),
               ];
-              final smsSwitch = TextButton(
-                onPressed: _isLoading ? null : _switchToSms,
-                style: TextButton.styleFrom(foregroundColor: _blue),
-                child: const Text(
-                  'Send an SMS code instead',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                ),
-              );
-              if (!showSmsSwitch) {
-                return Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 14,
-                  runSpacing: 10,
-                  children: actions,
-                );
-              }
-              if (MediaQuery.sizeOf(context).width < 600) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Wrap(spacing: 14, runSpacing: 10, children: actions),
-                    smsSwitch,
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  actions[0],
-                  const SizedBox(width: 14),
-                  actions[1],
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: smsSwitch,
-                    ),
-                  ),
-                ],
+              return Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 14,
+                runSpacing: 10,
+                children: actions,
               );
             },
           ),
@@ -2489,66 +2305,3 @@ class _ForgotPasswordModalState extends State<ForgotPasswordModal> {
   }
 }
 
-Widget _buildModalField({
-  required TextEditingController controller,
-  required FocusNode focusNode,
-  required String label,
-  required String hint,
-  required IconData icon,
-  bool obscure = false,
-  Widget? suffix,
-  TextInputType? keyboardType,
-}) {
-  final isFocused = focusNode.hasFocus;
-
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xFF0F172A),
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          fontFamily: 'Outfit',
-        ),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: controller,
-        focusNode: focusNode,
-        obscureText: obscure,
-        keyboardType: keyboardType,
-        style: const TextStyle(
-          color: Color(0xFF0F172A),
-          fontSize: 14,
-          fontFamily: 'Outfit',
-        ),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: TextStyle(
-            color: Colors.grey.shade400,
-            fontFamily: 'Outfit',
-          ),
-          prefixIcon: Icon(icon, color: Colors.grey.shade400, size: 18),
-          suffixIcon: suffix,
-          filled: true,
-          fillColor: isFocused ? Colors.white : Colors.grey.shade50,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.shade200),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.shade200),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF2563EB), width: 1.5),
-          ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 16),
-        ),
-      ),
-    ],
-  );
-}

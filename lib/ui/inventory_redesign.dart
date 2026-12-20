@@ -13,7 +13,6 @@ import 'widgets/app_dialog.dart';
 import 'widgets/app_toast.dart';
 import 'widgets/app_styled_dropdown.dart';
 import '../services/app_error_mapper.dart';
-import 'store_map.dart';
 
 const _accent = Color(0xFFC83D08);
 const _ink = Color(0xFF211F1D);
@@ -1315,19 +1314,8 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
       );
 
   String _inventoryLocation(InventoryItem item) {
-    String? fixture;
-    for (final element in widget.controller.storeLayout) {
-      if (element.id == item.locationId) {
-        fixture = element.label;
-        break;
-      }
-    }
     final shelf = item.shelfLevel?.trim();
-    final parts = [
-      fixture,
-      if (shelf != null && shelf.isNotEmpty) 'Level $shelf',
-    ].where((part) => part != null && part.trim().isNotEmpty).toList();
-    return parts.isEmpty ? '—' : parts.join(' · ');
+    return shelf == null || shelf.isEmpty ? '—' : 'Level $shelf';
   }
 
   Widget _inventoryThumbnail(InventoryItem item, {double size = 36}) =>
@@ -3897,14 +3885,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
             ),
           ],
         ),
-        SwitchListTile(
-          title: const Text('Heavy / truck loading required'),
-          subtitle: const Text('Bodegero verifies and loads this product.'),
-          value: _requiresLoading,
-          onChanged: canEdit
-              ? (value) => setState(() => _requiresLoading = value)
-              : null,
-        ),
         const SizedBox(height: 16),
         _productImageEditor(item, canEdit: canEdit),
         const SizedBox(height: 16),
@@ -3961,99 +3941,9 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
     ],
   );
 
-  Widget _referenceLocation(InventoryItem item, bool canEdit) {
-    final fixtures = widget.controller.storeLayout
-        .where(
-          (element) =>
-              element.type == ElementType.rack ||
-              element.type == ElementType.shelf,
-        )
-        .toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(child: _referenceLevelField(canEdit)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Move to',
-                    style: TextStyle(fontSize: 12, color: _ink),
-                  ),
-                  const SizedBox(height: 7),
-                  AppStyledDropdown<String?>(
-                    initialValue:
-                        fixtures.any((element) => element.id == _locationValue)
-                        ? _locationValue
-                        : null,
-                    decoration: _referenceInputDecoration(),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Unassigned'),
-                      ),
-                      ...fixtures.map(
-                        (fixture) => DropdownMenuItem<String?>(
-                          value: fixture.id,
-                          child: Text(
-                            fixture.label.isEmpty
-                                ? fixture.type.name
-                                : fixture.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: canEdit
-                        ? (value) => setState(() => _locationValue = value)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Container(
-          height: MediaQuery.sizeOf(context).width < 600 ? 250 : 380,
-          decoration: BoxDecoration(
-            border: Border.all(color: _warmBorder),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: StoreMap(
-            controller: widget.controller,
-            mode: MapMode.view,
-            viewStyle: MapViewStyle.twoD,
-            highlightId: _locationValue,
-            showItemPopup: false,
-            onElementSelected: canEdit
-                ? (element) {
-                    if (element.type == ElementType.rack ||
-                        element.type == ElementType.shelf) {
-                      setState(() => _locationValue = element.id);
-                    }
-                  }
-                : null,
-            fitEntireMap: true,
-            compactZoomControls: true,
-            showMobileToolbar: false,
-          ),
-        ),
-        if (canEdit && MediaQuery.sizeOf(context).width < 600) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'Tap a shelf to move this item',
-            style: TextStyle(color: _warmMuted, fontSize: 11),
-          ),
-        ],
-      ],
-    );
-  }
+  // Lite has no store map: an item's location is its shelf level.
+  Widget _referenceLocation(InventoryItem item, bool canEdit) =>
+      _referenceLevelField(canEdit);
 
   Widget _referenceLevelField(bool canEdit) {
     final level = _shelfController.text.trim();

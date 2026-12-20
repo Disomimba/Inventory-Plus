@@ -12,7 +12,6 @@ import '../../logic/order_assignment_status.dart';
 import '../../logic/hourly_sales_range.dart';
 import '../../services/store_access_service.dart' show StoreAccessSettings;
 import 'chart_y_axis.dart';
-import 'order_details_drawer.dart';
 
 /// The admin landing page. All figures come from the current store snapshots.
 class OperationsOverview extends StatefulWidget {

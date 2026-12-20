@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/inventory.dart';
 import '../../logic/order_assignment_status.dart';
-import '../order_assignee_label.dart';
 import 'app_dialog.dart';
 import 'app_styled_dropdown.dart';
 
@@ -176,159 +175,13 @@ class OrderDetailsDrawer extends StatelessWidget {
                         ),
                         Expanded(
                           child: _summaryField(
-                            'Helper',
-                            !orderNeedsHelper(order)
-                                ? 'Not required'
-                                : order.assignedHelperName?.trim().isNotEmpty ==
-                                      true
-                                ? order.assignedHelperName!
-                                : 'Unassigned',
-                          ),
-                        ),
-                        Expanded(
-                          child: _summaryField(
-                            'Light picked',
-                            '${order.items.where((item) => !item.requiresLoading && (item.picked || _isFullyPicked(order))).length} / ${order.items.where((item) => !item.requiresLoading).length}',
+                            'Items',
+                            '${order.items.length}',
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 20),
-                    if (order.items.any((item) => item.requiresLoading)) ...[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFAFAFA),
-                          border: Border.all(color: _line),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(child: _heading('Heavy loading')),
-                                if (order.loadingVerifiedAt != null)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE8F5EC),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: const Text(
-                                      '✓  Loaded',
-                                      style: TextStyle(
-                                        color: Color(0xFF15803D),
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Bodegero',
-                                        style: TextStyle(
-                                          color: _muted,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Row(
-                                        children: [
-                                          CircleAvatar(
-                                            radius: 11,
-                                            backgroundColor: const Color(
-                                              0xFFFFEBDD,
-                                            ),
-                                            child: Text(
-                                              order.assignedBodegeroName
-                                                          ?.trim()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? order.assignedBodegeroName!
-                                                        .trim()[0]
-                                                        .toUpperCase()
-                                                  : '?',
-                                              style: const TextStyle(
-                                                color: _orange,
-                                                fontSize: 11,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 7),
-                                          Expanded(
-                                            child: Text(
-                                              order.assignedBodegeroName
-                                                          ?.trim()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? order.assignedBodegeroName!
-                                                        .trim()
-                                                  : 'Unassigned',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: _ink,
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _summaryField(
-                                    'Loaded onto truck',
-                                    order.loadingVerifiedAt == null
-                                        ? 'Pending'
-                                        : _date(order.loadingVerifiedAt!),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (order.loadingVerifiedAt != null &&
-                                loadLoadingProof != null) ...[
-                              const SizedBox(height: 14),
-                              const Divider(height: 1, color: _line),
-                              const SizedBox(height: 5),
-                              TextButton.icon(
-                                onPressed: () => showLoadingProof(
-                                  context,
-                                  order: order,
-                                  loader: loadLoadingProof!,
-                                ),
-                                icon: const Icon(
-                                  Icons.photo_outlined,
-                                  size: 17,
-                                ),
-                                label: const Text('View truck and item photos'),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: _orange,
-                                  padding: EdgeInsets.zero,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
                     _heading('Items'),
                     const SizedBox(height: 12),
                     Container(
@@ -408,32 +261,8 @@ class OrderDetailsDrawer extends StatelessWidget {
                       'Order created & paid',
                       order.createdAt,
                       '${order.createdByName ?? 'Cashier'} · $paymentEvent',
-                      connected:
-                          order.assignedAt != null || order.preparedAt != null,
+                      connected: order.completedAt != null,
                     ),
-                    if (order.assignedAt != null)
-                      _timelineEntry(
-                        'Assigned',
-                        order.assignedAt!,
-                        '${order.assignedByAdminName ?? 'Auto-assigned'} · ${order.assignedHelperName ?? 'Helper'}',
-                        connected:
-                            order.preparedAt != null ||
-                            order.completedAt != null,
-                      ),
-                    if (order.loadingVerifiedAt != null)
-                      _timelineEntry(
-                        'Loaded onto truck',
-                        order.loadingVerifiedAt!,
-                        'Verified by ${order.assignedBodegeroName ?? 'Bodegero'}',
-                        connected: order.preparedAt != null,
-                      ),
-                    if (order.preparedAt != null)
-                      _timelineEntry(
-                        'Prepared',
-                        order.preparedAt!,
-                        'Prepared by ${order.preparedByName ?? order.assignedHelperName ?? 'helper'}',
-                        connected: order.completedAt != null,
-                      ),
                     if (order.completedAt != null)
                       _timelineEntry(
                         'Released to customer',
@@ -457,11 +286,7 @@ class OrderDetailsDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            if (onCancelOrder != null ||
-                (onAssignHelper != null &&
-                    order.status.toLowerCase() == 'pending' &&
-                    orderNeedsHelper(order) &&
-                    order.assignedHelperId == null)) ...[
+            if (onCancelOrder != null) ...[
               const Divider(height: 1, color: _line),
               _OrderActions(
                 key: ValueKey(order.id),
@@ -695,8 +520,6 @@ class OrderDetailsDrawer extends StatelessWidget {
 
   static String _shortOrderId(String id) =>
       (id.length > 12 ? id.substring(0, 8) : id).toUpperCase();
-  static bool _isFullyPicked(CustomerOrder order) =>
-      order.status == 'prepared' || order.status == 'completed';
   static String _quantity(double value) => value == value.roundToDouble()
       ? value.toInt().toString()
       : value.toStringAsFixed(2);

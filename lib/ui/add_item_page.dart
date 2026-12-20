@@ -563,15 +563,6 @@ class _AddItemPageState extends State<AddItemPage> {
 
                           const SizedBox(height: 16),
                           _buildUnitDropdown(),
-                          SwitchListTile(
-                            title: const Text('Heavy / truck loading required'),
-                            subtitle: const Text(
-                              'Assign this product to a bodegero when ordered.',
-                            ),
-                            value: _requiresLoading,
-                            onChanged: (value) =>
-                                setState(() => _requiresLoading = value),
-                          ),
 
                           const SizedBox(height: 16),
                           _buildTextField(

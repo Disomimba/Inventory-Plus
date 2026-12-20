@@ -10,9 +10,7 @@ import '../logic/history_pagination.dart';
 import '../logic/inventory_controller.dart';
 import '../logic/order_assignment_status.dart';
 import '../logic/orders_activity_metrics.dart';
-import '../services/csv_export.dart';
 import 'widgets/order_details_drawer.dart';
-import 'order_assignee_label.dart';
 import 'widgets/app_styled_dropdown.dart';
 
 class OrdersActivityPage extends StatefulWidget {
@@ -43,18 +41,24 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
   static const _line = Color(0xFFE6E1DC);
   static const _orange = Color(0xFFC83D08);
   static const _background = Color(0xFFF7F6F4);
-  static const _tabs = ['Orders', 'Payments', 'Stock movements'];
+  // Lite: orders and their payments are one list (every sale is paid at
+  // the counter), plus stock movements.
+  static const _ordersTab = 'Orders & payments';
+  static const _tabs = [_ordersTab, 'Stock movements'];
+
+  /// Older links still ask for 'Orders' or 'Payments'; both open the merged tab.
+  static String _liteTab(String tab) =>
+      tab == 'Stock movements' ? tab : _ordersTab;
   static const _pageSize = 10;
   static const _stockCacheLimit = 24;
 
-  late String _tab = widget.initialTab;
+  late String _tab = _liteTab(widget.initialTab);
   String _status = 'All statuses';
   String _movementFilter = 'All movement types';
   String _staff = 'All staff';
   String _time = 'All time';
   String _search = '';
   int _page = 1;
-  bool _exporting = false;
   bool _dirtyOrders = false;
   bool _dirtyStock = false;
   bool _ordersLoaded = false;
@@ -107,7 +111,7 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
     if (widget.initialTab != oldWidget.initialTab ||
         widget.navigationRequest != oldWidget.navigationRequest ||
         (widget.isActive && !oldWidget.isActive)) {
-      _tab = widget.initialTab;
+      _tab = _liteTab(widget.initialTab);
       if (widget.initialTab != oldWidget.initialTab ||
           widget.navigationRequest != oldWidget.navigationRequest) {
         _page = 1;
@@ -127,7 +131,7 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
         widget.targetOrderId != null) {
       _pendingTargetOrderId = widget.targetOrderId;
       _highlightedOrderId = widget.targetOrderId;
-      _tab = 'Orders';
+      _tab = _ordersTab;
       _status = 'All statuses';
       _staff = 'All staff';
       _time = 'All time';
@@ -280,10 +284,6 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
                   for (final order in orders) ...[
                     if (order.createdByName?.trim().isNotEmpty == true)
                       order.createdByName!,
-                    if (order.assignedHelperName?.trim().isNotEmpty == true)
-                      order.assignedHelperName!,
-                    if (order.assignedBodegeroName?.trim().isNotEmpty == true)
-                      order.assignedBodegeroName!,
                   ],
                 }.toList()..sort());
           final visibleOrders = _tab == 'Stock movements'
@@ -382,7 +382,7 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
                 const SizedBox(height: 20),
                 _filters(staff),
                 const SizedBox(height: 20),
-                if (_tab == 'Payments' && !loading && error == null) ...[
+                if (_tab == _ordersTab && !loading && error == null) ...[
                   _paymentSummary(PaymentTotals.fromOrders(visibleOrders)),
                   const SizedBox(height: 20),
                 ],
@@ -521,12 +521,11 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
         _status,
         const [
           'All statuses',
-          'Waiting',
-          'Assigned',
           'Preparing',
           'Ready',
           'Completed',
           'Cancelled',
+          'Returned',
         ],
         (value) => setState(() {
           _status = value;
@@ -652,10 +651,7 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
   List<CustomerOrder> _filterOrders(List<CustomerOrder> orders) {
     final filtered = orders.where((order) {
       if (!_inTime(order.createdAt)) return false;
-      if (_staff != 'All staff' &&
-          order.createdByName != _staff &&
-          order.assignedHelperName != _staff &&
-          order.assignedBodegeroName != _staff) {
+      if (_staff != 'All staff' && order.createdByName != _staff) {
         return false;
       }
       if (_status != 'All statuses' && _orderStatus(order) != _status) {
@@ -665,8 +661,6 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
       return [
         order.id,
         order.createdByName,
-        order.assignedHelperName,
-        order.assignedBodegeroName,
         order.paymentReference,
         order.paymentMode,
         ...order.items.map((item) => item.productName),
@@ -675,37 +669,6 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
       );
     }).toList();
     filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return filtered;
-  }
-
-  List<Map<String, dynamic>> _filterStock(List<Map<String, dynamic>> stock) {
-    final filtered = stock.where((row) {
-      final when = DateTime.tryParse(
-        row['created_at']?.toString() ?? '',
-      )?.toLocal();
-      if (when == null || !_inTime(when)) return false;
-      if (_movementFilter != 'All movement types' &&
-          _movement(row['transaction_type']?.toString() ?? '') !=
-              _movementFilter) {
-        return false;
-      }
-      if (_search.isEmpty) return true;
-      final product = row['products'] as Map<String, dynamic>?;
-      return [
-        row['transaction_type'],
-        _movement(row['transaction_type']?.toString() ?? ''),
-        row['note'],
-        product?['product_name'],
-        product?['sku'],
-      ].whereType<String>().any(
-        (value) => value.toLowerCase().contains(_search),
-      );
-    }).toList();
-    filtered.sort(
-      (a, b) => (b['created_at']?.toString() ?? '').compareTo(
-        a['created_at']?.toString() ?? '',
-      ),
-    );
     return filtered;
   }
 
@@ -856,16 +819,6 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
 
   Widget _table(List<CustomerOrder> orders, List<Map<String, dynamic>> stock) {
     final headers = switch (_tab) {
-      'Payments' => const [
-        'Order',
-        'Created',
-        'Items',
-        'Payment',
-        'Reference / change',
-        'Cashier',
-        'Status',
-        'Total',
-      ],
       'Stock movements' => const [
         'Time',
         'Product',
@@ -880,16 +833,15 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
         'Created',
         'Items',
         'Payment',
+        'Reference / change',
         'Cashier',
-        'Assigned staff',
         'Status',
         'Total',
       ],
     };
     final List<double> baseWidths = switch (_tab) {
-      'Payments' => const [190.0, 155, 70, 110, 190, 155, 110, 125],
       'Stock movements' => const [145.0, 245, 110, 85, 85, 220, 275],
-      _ => const [190.0, 155, 70, 110, 155, 155, 110, 125],
+      _ => const [190.0, 155, 70, 110, 190, 155, 110, 125],
     };
     final rows = _tab == 'Stock movements' ? stock.length : orders.length;
     return LayoutBuilder(
@@ -1053,10 +1005,8 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
                   ),
                   Expanded(
                     child: _mobileField(
-                      _tab == 'Payments' ? 'Reference / change' : 'Cashier',
-                      _tab == 'Payments'
-                          ? _paymentDetail(order)
-                          : order.createdByName ?? '—',
+                      'Reference / change',
+                      _paymentDetail(order),
                     ),
                   ),
                 ],
@@ -1177,43 +1127,20 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
 
   Widget _orderRow(CustomerOrder order, List<double> widths) {
     final highlighted = order.id == _highlightedOrderId;
-    final cells = _tab == 'Payments'
-        ? <Widget>[
-            _cell(_shortId(order.id), widths[0], bold: true, mono: true),
-            _cell(_date(order.createdAt), widths[1], color: _muted),
-            _cell('${order.items.length}', widths[2]),
-            _paymentCell(order.paymentMode, widths[3]),
-            _cell(_paymentDetail(order), widths[4], color: _muted, mono: true),
-            _cell(order.createdByName ?? '—', widths[5]),
-            _statusCell(order, widths[6]),
-            _cell(
-              _money(order.totalAmount),
-              widths[7],
-              bold: true,
-            ),
-          ]
-        : <Widget>[
-            _cell(_shortId(order.id), widths[0], bold: true, mono: true),
-            _cell(_date(order.createdAt), widths[1], color: _muted),
-            _cell('${order.items.length}', widths[2]),
-            _paymentCell(order.paymentMode, widths[3]),
-            _cell(order.createdByName ?? '—', widths[4]),
-            _cell(
-              orderAssignedStaffLabel(order),
-              widths[5],
-              color: orderAssignedStaffLabel(order)
-                      .toLowerCase()
-                      .contains('unassigned')
-                  ? _orange
-                  : _ink,
-            ),
-            _statusCell(order, widths[6]),
-            _cell(
-              _money(order.totalAmount),
-              widths[7],
-              bold: true,
-            ),
-          ];
+    final cells = <Widget>[
+      _cell(_shortId(order.id), widths[0], bold: true, mono: true),
+      _cell(_date(order.createdAt), widths[1], color: _muted),
+      _cell('${order.items.length}', widths[2]),
+      _paymentCell(order.paymentMode, widths[3]),
+      _cell(_paymentDetail(order), widths[4], color: _muted, mono: true),
+      _cell(order.createdByName ?? '—', widths[5]),
+      _statusCell(order, widths[6]),
+      _cell(
+        _money(order.totalAmount),
+        widths[7],
+        bold: true,
+      ),
+    ];
     return Material(
       key: highlighted ? _highlightKey : null,
       color: highlighted ? const Color(0xFFFFF3EC) : Colors.transparent,
@@ -1242,39 +1169,7 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
       inventory: widget.controller.allItems,
       orderUpdates: widget.controller.orderSnapshots,
       loadLoadingProof: widget.controller.getOrderLoadingProof,
-      loadHelpers: _loadHelpers,
-      onAssignHelper: (current, helperId) async {
-        await widget.controller.assignOrderToHelper(
-          orderId: current.id,
-          helperId: helperId,
-          expectedHelperId: current.assignedHelperId,
-        );
-        if (mounted) {
-          setState(
-            () => _ordersFuture = widget.controller.loadActivityOrders(),
-          );
-        }
-      },
     );
-  }
-
-  Future<List<({String id, String name})>> _loadHelpers() async {
-    final staff = await widget.controller.fetchStaff();
-    if (widget.controller.staffConfigurationLoadFailed) {
-      throw StateError('Could not load helpers');
-    }
-    final helpers = staff
-        .where((person) => person['role']?.toString().toLowerCase() == 'helper')
-        .map(
-          (person) => (
-            id: person['id']?.toString() ?? '',
-            name: person['name']?.toString() ?? 'Helper',
-          ),
-        )
-        .where((person) => person.id.isNotEmpty)
-        .toList();
-    helpers.sort((a, b) => a.name.compareTo(b.name));
-    return helpers;
   }
 
   Widget _stockRow(Map<String, dynamic> row, List<double> widths) {
@@ -1501,114 +1396,6 @@ class _OrdersActivityPageState extends State<OrdersActivityPage> {
     _ => _ink,
   };
 
-  Future<void> _export(
-    List<CustomerOrder> orders,
-    List<Map<String, dynamic>> stock,
-  ) async {
-    setState(() => _exporting = true);
-    try {
-      final exportStock = _tab == 'Stock movements'
-          ? _filterStock(await widget.controller.loadAllTransactionHistory())
-          : stock;
-      final rows = switch (_tab) {
-        'Stock movements' => <List<String>>[
-          [
-            'Time',
-            'Product',
-            'SKU',
-            'Type',
-            'Change',
-            'Balance',
-            'By / requested by',
-            'Approved by',
-            'Note / reason',
-          ],
-          for (final row in exportStock)
-            [
-              row['created_at']?.toString() ?? '',
-              (row['products'] as Map<String, dynamic>?)?['product_name']
-                      ?.toString() ??
-                  '',
-              (row['products'] as Map<String, dynamic>?)?['sku']?.toString() ??
-                  '',
-              _movement(row['transaction_type']?.toString() ?? ''),
-              row['quantity_change']?.toString() ?? '',
-              row['new_quantity']?.toString() ?? '',
-              _stockRequester(row),
-              _stockApprover(row),
-              _stockNote(row),
-            ],
-        ],
-        'Payments' => <List<String>>[
-          [
-            'Order',
-            'Created',
-            'Items',
-            'Payment',
-            'Reference / change',
-            'Cashier',
-            'Status',
-            'Total',
-          ],
-          for (final order in orders)
-            [
-              order.id,
-              order.createdAt.toIso8601String(),
-              '${order.items.length}',
-              order.paymentMode ?? '',
-              _paymentDetail(order),
-              order.createdByName ?? '',
-              _orderStatus(order),
-              order.totalAmount.toStringAsFixed(2),
-            ],
-        ],
-        _ => <List<String>>[
-          [
-            'Order',
-            'Created',
-            'Items',
-            'Payment',
-            'Cashier',
-            'Assigned staff',
-            'Status',
-            'Total',
-          ],
-          for (final order in orders)
-            [
-              order.id,
-              order.createdAt.toIso8601String(),
-              '${order.items.length}',
-              order.paymentMode ?? '',
-              order.createdByName ?? '',
-              orderAssignedStaffLabel(order),
-              _orderStatus(order),
-              order.totalAmount.toStringAsFixed(2),
-            ],
-        ],
-      };
-      final csv =
-          '\uFEFF${rows.map((row) => row.map(_csvCell).join(',')).join('\r\n')}\r\n';
-      final date = DateTime.now();
-      final filename =
-          '${_tab.toLowerCase().replaceAll(' ', '-')}-${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}.csv';
-      final result = await saveCsv(filename, csv);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Exported $result')));
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
-      }
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  static String _csvCell(String value) => '"${value.replaceAll('"', '""')}"';
   static String _paymentDetail(CustomerOrder order) {
     if (order.paymentMode?.trim().toLowerCase() == 'gcash') {
       return order.paymentReference?.trim().isNotEmpty == true

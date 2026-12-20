@@ -2060,28 +2060,14 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
                         DropdownMenuItem(
                           value: 'staff',
                           child: Text(
-                            'Staff',
+                            'Cashier',
                             style: TextStyle(fontFamily: _fontFam),
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'admin',
                           child: Text(
-                            'Admin',
-                            style: TextStyle(fontFamily: _fontFam),
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: 'helper',
-                          child: Text(
-                            'Helper',
-                            style: TextStyle(fontFamily: _fontFam),
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: 'bodegero',
-                          child: Text(
-                            'Bodegero',
+                            'Owner',
                             style: TextStyle(fontFamily: _fontFam),
                           ),
                         ),
@@ -2287,19 +2273,11 @@ class _SystemSettingsPageState extends State<SystemSettingsPage> {
               items: const [
                 DropdownMenuItem(
                   value: 'staff',
-                  child: Text('Staff', style: TextStyle(fontFamily: _fontFam)),
+                  child: Text('Cashier', style: TextStyle(fontFamily: _fontFam)),
                 ),
                 DropdownMenuItem(
                   value: 'admin',
-                  child: Text('Admin', style: TextStyle(fontFamily: _fontFam)),
-                ),
-                DropdownMenuItem(
-                  value: 'helper',
-                  child: Text('Helper', style: TextStyle(fontFamily: _fontFam)),
-                ),
-                DropdownMenuItem(
-                  value: 'bodegero',
-                  child: Text('Bodegero', style: TextStyle(fontFamily: _fontFam)),
+                  child: Text('Owner', style: TextStyle(fontFamily: _fontFam)),
                 ),
               ],
               onChanged: (val) => setModalState(() => selectedRole = val!),

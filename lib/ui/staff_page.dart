@@ -15,7 +15,6 @@ import '../logic/ph_mobile_number.dart';
 import '../services/app_error_mapper.dart';
 import '../services/app_logger.dart';
 import '../services/staff_presence_service.dart';
-import 'staff_performance_page.dart';
 import 'widgets/app_toast.dart';
 
 const _background = Color(0xFFF7F6F4);
@@ -46,7 +45,6 @@ class _StaffPageState extends State<StaffPage> {
   List<Map<String, dynamic>> _staff = const [];
   final _search = TextEditingController();
   String _role = 'all';
-  bool _showPerformance = false;
   bool _loading = true;
   String? _error;
   StaffPerformanceSnapshot? _cashierToday;
@@ -197,41 +195,21 @@ class _StaffPageState extends State<StaffPage> {
     final start = DateTime(now.year, now.month, now.day);
     final end = start.add(const Duration(days: 1));
     try {
-      final results = await Future.wait([
-        controller.loadStaffPerformance(
-          role: StaffPerformanceRole.cashiers,
-          periodStart: start,
-          periodEnd: end,
-          forceRefresh: force,
-        ),
-        controller.loadStaffPerformance(
-          role: StaffPerformanceRole.helpers,
-          periodStart: start,
-          periodEnd: end,
-          forceRefresh: force,
-        ),
-      ]);
-      Map<String, dynamic>? bodegero;
-      try {
-        bodegero = await controller.loadBodegeroPerformance(
-          periodStart: start,
-          periodEnd: end,
-        );
-      } catch (error, stackTrace) {
-        AppLogger.error(
-          'Bodegero today metrics failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
+      // Lite: only cashiers (and the owner) sell, so only cashier metrics.
+      final cashierToday = await controller.loadStaffPerformance(
+        role: StaffPerformanceRole.cashiers,
+        periodStart: start,
+        periodEnd: end,
+        forceRefresh: force,
+      );
       if (!mounted ||
           generation != _metricsGeneration ||
           controller != widget.controller)
         return;
       setState(() {
-        _cashierToday = results[0];
-        _helperToday = results[1];
-        _bodegeroToday = bodegero;
+        _cashierToday = cashierToday;
+        _helperToday = null;
+        _bodegeroToday = null;
       });
     } catch (error, stackTrace) {
       AppLogger.error(
@@ -324,60 +302,6 @@ class _StaffPageState extends State<StaffPage> {
     },
   );
 
-  Widget _buildViewTabs() => DecoratedBox(
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: _line)),
-    ),
-    child: LayoutBuilder(
-      builder: (context, limits) {
-        final compact = limits.maxWidth < 420;
-        return Row(
-          children: [
-            _viewTab('Staff list', showPerformance: false, compact: compact),
-            _viewTab('Performance', showPerformance: true, compact: compact),
-          ],
-        );
-      },
-    ),
-  );
-
-  Widget _viewTab(
-    String label, {
-    required bool showPerformance,
-    bool compact = false,
-  }) {
-    final selected = _showPerformance == showPerformance;
-    return InkWell(
-      onTap: selected
-          ? null
-          : () => setState(() => _showPerformance = showPerformance),
-      child: Container(
-        padding: EdgeInsets.fromLTRB(
-          compact ? 8 : 14,
-          12,
-          compact ? 8 : 14,
-          13,
-        ),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected ? _orange : Colors.transparent,
-              width: 2,
-            ),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? _ink : _muted,
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final horizontalPadding = MediaQuery.sizeOf(context).width < 600
@@ -393,40 +317,6 @@ class _StaffPageState extends State<StaffPage> {
             .length ??
         0;
     final rows = _filtered;
-    if (_showPerformance) {
-      return ColoredBox(
-        color: _background,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  horizontalPadding,
-                  32,
-                  horizontalPadding,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildPageHeader(online),
-                    const SizedBox(height: 28),
-                    _buildViewTabs(),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: StaffPerformancePage(
-                  controller: widget.controller,
-                  isActive: widget.isActive,
-                  embedded: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
     return ColoredBox(
       color: _background,
       child: SafeArea(
@@ -442,8 +332,6 @@ class _StaffPageState extends State<StaffPage> {
             children: [
               _buildPageHeader(online),
               const SizedBox(height: 28),
-              _buildViewTabs(),
-              const SizedBox(height: 20),
               LayoutBuilder(
                 builder: (context, limits) {
                   final search = SizedBox(
