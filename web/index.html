@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Inventory Plus for hardware store operations.">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Inventory Plus">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Inventory Plus</title>
+  <link rel="manifest" href="manifest.json">
+
+  <link rel="stylesheet" href="app-loading.css">
+</head>
+<body>
+  <div id="app-loading" class="app-loading" role="status" aria-live="polite">
+    <div class="app-loading__content">
+      <div class="app-loading__mark" aria-hidden="true">
+        <svg viewBox="0 0 1024 1024" focusable="false" aria-hidden="true">
+          <path class="app-loading__package" d="M512 252 L760 380 L512 512 L264 380 Z M264 380 L264 660 L512 796 L760 660 L760 380 M512 512 L512 796"/>
+          <path class="app-loading__shelf" d="M264 855 L760 855"/>
+        </svg>
+      </div>
+      <div>
+        <p class="app-loading__title">Inventory Plus</p>
+        <p id="app-loading-status" class="app-loading__status">Restoring your session&hellip;</p>
+      </div>
+    </div>
+  </div>
+  <script src="passkeys-unavailable.js"></script>
+  <script src="flutter_bootstrap.js" defer></script>
+</body>
+</html>
