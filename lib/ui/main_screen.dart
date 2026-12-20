@@ -413,7 +413,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         MainSection.dashboard => 'Dashboard',
         MainSection.ordersActivity => 'Orders & activity',
         MainSection.analytics => 'Analytics',
-        MainSection.pos => 'Cash Monitor',
+        MainSection.pos => 'POS',
         MainSection.inventory => 'Inventory',
         MainSection.performance => 'Staff',
         MainSection.transactions => 'Transactions',
@@ -2344,19 +2344,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   updateState: () => _ordersActivityTab = 'Payments',
                 );
               },
-              onOpenQueue: () {
-                _selectMainIndex(
-                  ordersActivityIndex,
-                  updateState: () => _ordersActivityTab = 'Orders',
-                );
-              },
               onViewActivity: () {
                 _selectMainIndex(
                   ordersActivityIndex,
                   updateState: () => _ordersActivityTab = 'Stock movements',
                 );
               },
-              onOpenApprovals: () => _selectMainIndex(inventoryIndex),
               onOpenInventory: () => _selectMainIndex(inventoryIndex),
               onOpenStaff: () => _selectMainIndex(performanceIndex),
               staffPresence: _staffPresenceService,
@@ -2523,6 +2516,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               children: [
                 _buildSidebar(
                   dashboardIndex: dashboardIndex,
+                  posIndex: posIndex,
                   ordersActivityIndex: ordersActivityIndex,
                   analyticsIndex: analyticsIndex,
                   inventoryIndex: inventoryIndex,
@@ -2994,6 +2988,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
             ),
             _adminDrawerItem(
               drawerContext,
+              MainSection.pos,
+              LucideIcons.shoppingCart,
+              'POS',
+            ),
+            _adminDrawerItem(
+              drawerContext,
               MainSection.ordersActivity,
               LucideIcons.receiptText,
               'Orders & activity',
@@ -3240,6 +3240,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   Widget _buildSidebar({
     required int dashboardIndex,
+    required int posIndex,
     required int ordersActivityIndex,
     required int analyticsIndex,
     required int inventoryIndex,
@@ -3295,6 +3296,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                       dashboardIndex,
                       LucideIcons.layoutDashboard,
                       'Overview',
+                    ),
+                    _buildSidebarItem(
+                      posIndex,
+                      LucideIcons.shoppingCart,
+                      'POS',
                     ),
                     _buildSidebarItem(
                       ordersActivityIndex,
