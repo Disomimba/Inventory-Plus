@@ -241,6 +241,12 @@ class _AuthWrapperState extends State<AuthWrapper> {
             'Session restoration returned an incomplete profile.',
           );
         }
+        // Lite only has owner and cashier accounts.
+        if (!MainSection.isLiteRole(role)) {
+          await sessionStorage.clear();
+          await _routeToLogin();
+          return;
+        }
 
         widget.controller.setLoggedInUser(
           name: userProfile['name']?.toString() ?? 'User',

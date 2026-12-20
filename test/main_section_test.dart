@@ -12,79 +12,61 @@ void main() {
     );
     expect(MainSection.fromPath('/main'), isNull);
     expect(MainSection.fromPath('/main/not-a-page'), isNull);
+    // Pages Lite removed are no longer routes.
+    for (final gone in ['queue', 'approvals', 'store-map', 'requests']) {
+      expect(MainSection.fromPath('/main/$gone'), isNull, reason: gone);
+    }
     expect(
       MainSection.fromPath('/classification_test'),
       MainSection.classificationTest,
     );
-    expect(MainSection.classificationTest.routePath, '/classification_test');
   });
 
-  test('role page order matches MainScreen page construction', () {
+  test('Lite pages: the owner runs the store, a cashier only sells', () {
     expect(MainSection.forRole('admin'), const <MainSection>[
       MainSection.dashboard,
       MainSection.ordersActivity,
       MainSection.analytics,
       MainSection.pos,
       MainSection.inventory,
-      MainSection.approvals,
       MainSection.performance,
       MainSection.transactions,
-      MainSection.storeMap,
       MainSection.systemSettings,
-    ]);
-    expect(MainSection.forRole('helper'), const <MainSection>[
-      MainSection.queue,
-      MainSection.inventory,
-      MainSection.history,
-    ]);
-    expect(MainSection.forRole('bodegero'), const <MainSection>[
-      MainSection.queue,
     ]);
     expect(MainSection.forRole('staff'), const <MainSection>[
       MainSection.pos,
-      MainSection.cashierRequests,
       MainSection.history,
     ]);
     expect(MainSection.forRole('cashier'), MainSection.forRole('staff'));
-    for (final role in ['admin', 'helper', 'bodegero', 'staff', 'cashier']) {
+    for (final role in ['admin', 'staff', 'cashier']) {
       for (final section in MainSection.forRole(role)) {
         expect(section.allowsRole(role), isTrue);
       }
     }
   });
 
-  test('forbidden or unknown routes fall back to role default', () {
-    expect(
-      MainSection.resolveForRole(MainSection.systemSettings, 'helper'),
-      MainSection.queue,
-    );
+  test('only owner and cashier accounts can use Lite', () {
+    for (final role in ['admin', 'Admin', 'staff', 'cashier']) {
+      expect(MainSection.isLiteRole(role), isTrue, reason: role);
+    }
+    for (final role in ['helper', 'bodegero', '', null]) {
+      expect(MainSection.isLiteRole(role), isFalse, reason: '$role');
+    }
+  });
+
+  test('forbidden or unknown routes fall back to the role default', () {
     expect(
       MainSection.resolveForRole(MainSection.transactions, 'staff'),
       MainSection.pos,
     );
-    for (final role in ['staff', 'cashier']) {
-      expect(MainSection.inventory.allowsRole(role), isFalse);
-      expect(
-        MainSection.resolveForRole(
-          MainSection.fromPath('#/main/inventory'),
-          role,
-        ),
-        MainSection.pos,
-      );
-      expect(MainSection.forRole(role), isNot(contains(MainSection.inventory)));
-    }
     expect(
-      MainSection.resolveForRole(MainSection.inventory, 'helper'),
-      MainSection.inventory,
-    );
-    expect(
-      MainSection.resolveForRole(MainSection.inventory, 'bodegero'),
-      MainSection.queue,
+      MainSection.resolveForRole(MainSection.inventory, 'cashier'),
+      MainSection.pos,
     );
     expect(MainSection.resolveForRole(null, 'admin'), MainSection.dashboard);
     expect(
-      MainSection.resolveForRole(MainSection.fromPath('/main/queue'), 'admin'),
-      MainSection.ordersActivity,
+      MainSection.resolveForRole(MainSection.inventory, 'admin'),
+      MainSection.inventory,
     );
   });
 }

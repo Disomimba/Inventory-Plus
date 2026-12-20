@@ -318,22 +318,6 @@ void main() {
     },
   );
 
-  test('Helper UI only opens and claims orders with light work', () {
-    final helperUi = File('lib/ui/order_queue_page.dart').readAsStringSync();
-    final controller = File(
-      'lib/logic/inventory_controller.dart',
-    ).readAsStringSync();
-
-    expect(helperUi, contains('assignedPendingOrdersForHelper'));
-    expect(helperUi, contains('_openAssignedOrderChecklist'));
-    expect(
-      helperUi,
-      contains('order.items.any((item) => !item.requiresLoading)'),
-    );
-    expect(helperUi, contains('claimOrderForCurrentHelper('));
-    expect(controller, contains('claimOrderForCurrentHelper('));
-  });
-
   test(
     'Cashier UI removes solo CTA and immediately reconciles Auto-assign',
     () {

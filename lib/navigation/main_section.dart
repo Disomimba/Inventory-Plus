@@ -4,14 +4,10 @@ enum MainSection {
   analytics('analytics', <String>{'admin'}),
   classificationTest('classification-test', <String>{'admin'}),
   pos('pos', <String>{'admin', 'staff', 'cashier'}),
-  cashierRequests('requests', <String>{'staff', 'cashier'}),
-  queue('queue', <String>{'helper', 'bodegero'}),
-  inventory('inventory', <String>{'admin', 'helper'}),
-  approvals('approvals', <String>{'admin'}),
+  inventory('inventory', <String>{'admin'}),
   performance('performance', <String>{'admin'}),
-  history('history', <String>{'staff', 'cashier', 'helper'}),
+  history('history', <String>{'staff', 'cashier'}),
   transactions('transactions', <String>{'admin'}),
-  storeMap('store-map', <String>{'admin'}),
   systemSettings('system-settings', <String>{'admin'});
 
   const MainSection(this.slug, this.allowedRoles);
@@ -42,6 +38,8 @@ enum MainSection {
     return null;
   }
 
+  /// Lite has two kinds of account: the owner ('admin'), who runs the whole
+  /// store, and an optional cashier ('cashier' or 'staff'), who only sells.
   static List<MainSection> forRole(String role) {
     switch (role.toLowerCase()) {
       case 'admin':
@@ -51,30 +49,25 @@ enum MainSection {
           analytics,
           pos,
           inventory,
-          approvals,
           performance,
           transactions,
-          storeMap,
           systemSettings,
         ];
-      case 'helper':
-        return const <MainSection>[queue, inventory, history];
-      case 'bodegero':
-        return const <MainSection>[queue];
-      case 'staff':
-      case 'cashier':
-        return const <MainSection>[pos, cashierRequests, history];
       default:
-        return const <MainSection>[inventory];
+        return const <MainSection>[pos, history];
     }
   }
+
+  /// Roles that can sign in to Lite.
+  static bool isLiteRole(String? role) => const <String>{
+    'admin',
+    'staff',
+    'cashier',
+  }.contains(role?.toLowerCase());
 
   static MainSection defaultForRole(String role) => forRole(role).first;
 
   static MainSection resolveForRole(MainSection? requested, String role) {
-    if (role.toLowerCase() == 'admin' && requested == queue) {
-      return ordersActivity;
-    }
     final sections = forRole(role);
     return requested != null &&
             requested.allowsRole(role) &&

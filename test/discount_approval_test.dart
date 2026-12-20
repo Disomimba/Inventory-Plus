@@ -15,9 +15,6 @@ void main() {
     'lib/logic/inventory_controller.dart',
   ).readAsStringSync();
   final pos = File('lib/ui/pos_cart_page.dart').readAsStringSync();
-  final approvalCenter = File(
-    'lib/ui/approval_center_page.dart',
-  ).readAsStringSync();
 
   DiscountCalculation calculate(
     DiscountMode mode,
@@ -206,7 +203,7 @@ void main() {
     expect(migration, contains('orders_discount_approval_request_unique'));
   });
 
-  test('snapshot and Approval Center retain both representations', () {
+  test('discount snapshot keeps both representations', () {
     final request = approval();
     expect(request.discountDisplay, '₱150.00');
     expect(request.cartItems.single['quantity'], 1);
@@ -218,14 +215,6 @@ void main() {
     expect(repair, contains('v_snapshot.normalized_items'));
     expect(repair, contains("'unit_price', scoped.product_price"));
     expect(repair, contains("'line_total'"));
-    expect(approvalCenter, contains('REQUESTED BY'));
-    expect(approvalCenter, contains('DETAILS'));
-    expect(
-      approvalCenter,
-      contains('Detailed cart snapshot unavailable for this legacy request.'),
-    );
-    expect(approvalCenter, isNot(contains("'Checkout fingerprint'")));
-    expect(approvalCenter, isNot(contains('scrollDirection: Axis.horizontal')));
   });
 
   test('server checkout remains authoritative and realtime is centralized', () {

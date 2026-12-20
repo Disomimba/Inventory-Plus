@@ -17,7 +17,6 @@ import 'widgets/hover_image_preview.dart';
 import 'widgets/app_toast.dart';
 import 'widgets/app_dialog.dart';
 import 'widgets/helper_assignment_selector.dart';
-import 'widgets/order_checklist_view.dart';
 import 'widgets/order_details_drawer.dart';
 import 'widgets/cashier_order_preparation.dart';
 import 'widgets/gcash_qr_image.dart';
@@ -107,7 +106,9 @@ class _PosCartPageState extends State<PosCartPage> {
   bool _isRequestingDiscountApproval = false;
   late String _checkoutSnapshotToken;
 
-  final bool _soloMode = false;
+  // Lite: whoever rings up the sale also takes the payment. There are no
+  // Helpers or Bodegeros to assign, pick or load orders.
+  final bool _soloMode = true;
   String? _selectedHelperId;
   String? _selectedBodegeroId; // POS_BODEGERO_ASSIGNMENT_V1
 
@@ -242,14 +243,10 @@ class _PosCartPageState extends State<PosCartPage> {
 
   Future<void> _processOrder() async {
     if (_cart.isEmpty || _isProcessingCart) return;
-    if (_cartHasHeavyItems && _truckIdentifierController.text.trim().isEmpty) {
-      AppToast.error(context, 'Add the truck identifier.');
-      return;
-    }
     final subtotalBeforeDiscount = _calculateTotal();
     if (_requiresDiscountApproval(subtotalBeforeDiscount) &&
         !_hasUsableDiscountApproval(subtotalBeforeDiscount)) {
-      AppToast.error(context, 'Admin approval is required before checkout.');
+      AppToast.error(context, _discountOverLimitMessage);
       return;
     }
     setState(() => _isProcessingCart = true);
@@ -522,38 +519,21 @@ class _PosCartPageState extends State<PosCartPage> {
   Future<void> _runSoloCheckout(CustomerOrder order) async {
     if (!_preparingOrderIds.add(order.id)) return;
     try {
-      final result = await showOrderChecklistModal(
-        context: context,
-        order: order,
-        controller: widget.controller,
-        finishLabel: "PROCEED TO PAYMENT",
-        onCancelOrder: () => _cancelOrderAndRestoreCart(order),
+      // Lite: no picking checklist. The order is ready as soon as it is
+      // rung up, so go straight to payment.
+      await widget.controller.updateOrderStatus(
+        order.id,
+        'prepared',
+        expectedStatus: 'solo_picking',
       );
       if (!mounted) return;
-
-      switch (result) {
-        case ChecklistResult.finished:
-          await widget.controller.updateOrderStatus(
-            order.id,
-            'prepared',
-            expectedStatus: 'solo_picking',
-          );
-          var paid = false;
-          await _completeOrderFlow(order, onCompleted: () => paid = true);
-          if (!paid && mounted) {
-            AppToast.success(
-              context,
-              "Payment not completed — order is waiting in Pending Orders",
-            );
-          }
-          break;
-        case ChecklistResult.dismissed:
-          await widget.controller.updateOrderStatus(order.id, 'pending');
-          if (mounted)
-            AppToast.success(context, "Order moved to the Helper queue");
-          break;
-        case ChecklistResult.cancelled:
-          break;
+      var paid = false;
+      await _completeOrderFlow(order, onCompleted: () => paid = true);
+      if (!paid && mounted) {
+        AppToast.success(
+          context,
+          'Payment not completed — the order is saved as unpaid.',
+        );
       }
     } catch (error, stackTrace) {
       AppLogger.error(
@@ -736,10 +716,25 @@ class _PosCartPageState extends State<PosCartPage> {
       })
       .toList(growable: false);
 
+  /// Lite has no approval inbox, so a cashier can't ask for a bigger
+  /// discount: the owner rings up those sales instead.
+  String get _discountOverLimitMessage {
+    final limit = widget.controller.cashierAutoApprovedDiscountLimitPct;
+    final shown = limit == limit.roundToDouble()
+        ? limit.toInt().toString()
+        : limit.toStringAsFixed(1);
+    return 'Discounts above $shown% need the owner. Lower the discount, or '
+        'ask the owner to ring up this sale.';
+  }
+
   Future<void> _requestDiscountApproval() async {
     if (_cart.isEmpty || _isRequestingDiscountApproval) return;
     final subtotal = _calculateTotal();
     if (!_requiresDiscountApproval(subtotal)) return;
+    if (_soloMode) {
+      AppToast.error(context, _discountOverLimitMessage);
+      return;
+    }
     if (_discountReason.trim().isEmpty) {
       AppToast.error(
         context,
@@ -5545,7 +5540,7 @@ class _PosCartPageState extends State<PosCartPage> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (_cartHasHeavyItems) ...[
+                  if (_cartHasHeavyItems && !_soloMode) ...[
                     InkWell(
                       onTap: () => _showLoadingInstructionsDialog(context),
                       borderRadius: BorderRadius.circular(9),
@@ -5595,8 +5590,10 @@ class _PosCartPageState extends State<PosCartPage> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  _buildHelperAssignmentControl(),
-                  const SizedBox(height: 12),
+                  if (!_soloMode) ...[
+                    _buildHelperAssignmentControl(),
+                    const SizedBox(height: 12),
+                  ],
 
                   SizedBox(
                     width: double.infinity,
@@ -5643,10 +5640,10 @@ class _PosCartPageState extends State<PosCartPage> {
                             : approvalPending
                             ? 'Awaiting Admin Approval'
                             : requiresDiscountApproval && !hasDiscountApproval
-                            ? 'Request Approval'
-                            : mobileFullPage
-                            ? 'Process Order'
-                            : (_soloMode ? 'Process & Pack' : 'Process Order'),
+                            ? 'Discount Over Limit'
+                            : _soloMode
+                            ? 'Checkout'
+                            : 'Process Order',
                         style: const TextStyle(
                           fontSize: 13,
                           color: Colors.white,
@@ -5908,51 +5905,6 @@ class _DashedDivider extends StatelessWidget {
       },
     );
   }
-}
-
-class _DashedRectPainter extends CustomPainter {
-  final Color color;
-  final double strokeWidth;
-  final double gap;
-
-  _DashedRectPainter({
-    this.color = Colors.black,
-    this.strokeWidth = 1.0,
-    this.gap = 5.0,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke;
-
-    final Path path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, 0, size.width, size.height),
-          const Radius.circular(8),
-        ),
-      );
-
-    final Path dashPath = Path();
-    double distance = 0.0;
-    for (PathMetric pathMetric in path.computeMetrics()) {
-      while (distance < pathMetric.length) {
-        dashPath.addPath(
-          pathMetric.extractPath(distance, distance + gap),
-          Offset.zero,
-        );
-        distance += gap * 2;
-      }
-      distance = 0.0;
-    }
-    canvas.drawPath(dashPath, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _QuantityStepper extends StatefulWidget {

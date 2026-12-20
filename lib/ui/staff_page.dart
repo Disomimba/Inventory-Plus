@@ -520,8 +520,6 @@ class _StaffPageState extends State<StaffPage> {
     const roles = [
       ('all', 'All roles'),
       ('staff', 'Cashier'),
-      ('helper', 'Order helper'),
-      ('bodegero', 'Bodegero'),
     ];
     final selectedLabel = roles.firstWhere((role) => role.$1 == _role).$2;
 
@@ -1808,10 +1806,9 @@ class _StaffEditorState extends State<_StaffEditor> {
 
   List<Widget> _roleButtons({bool stacked = false, bool compact = false}) => [
     for (final entry in const [
-      ('admin', 'Administrator'),
+      // Lite: the owner plus cashiers.
+      ('admin', 'Owner'),
       ('staff', 'Cashier'),
-      ('helper', 'Order helper'),
-      ('bodegero', 'Bodegero'),
     ])
       Padding(
         padding: EdgeInsets.only(

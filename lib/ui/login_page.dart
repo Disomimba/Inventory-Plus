@@ -109,6 +109,17 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
+      // Lite only has owner and cashier accounts.
+      if (!MainSection.isLiteRole(userRole)) {
+        await _authService.logout(sessionToken);
+        _showLoginError(
+          'This account type is not used in Inventory Plus Lite. '
+          'Sign in with the owner or a cashier account.',
+          showToast: true,
+        );
+        return;
+      }
+
       final accessService = StoreAccessService(
         supabase: widget.controller.supabase,
         locationId: assignedLocationId,

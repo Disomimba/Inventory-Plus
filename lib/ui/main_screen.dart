@@ -26,20 +26,14 @@ import '../services/app_error_mapper.dart';
 import '../services/app_logger.dart';
 import '../login/session_storage.dart';
 import 'dashboard_page.dart';
-import 'approval_center_page.dart';
 import 'analytics_page.dart';
 import 'inventory_page.dart';
 import 'inventory_redesign.dart' show showInventoryItemDetails;
 import 'qr_labels_preview_dialog.dart';
-import 'map_editor_page.dart';
-import 'bodegero_queue_page.dart';
-import 'order_queue_page.dart';
 import 'orders_activity_page.dart';
 import 'pos_cart_page.dart';
 import 'system_settings_page.dart';
 import 'transaction_history_page.dart';
-import 'cash_monitor_table_page.dart';
-import 'cashier_requests_page.dart';
 import 'widgets/app_dialog.dart';
 import 'widgets/app_toast.dart';
 import 'widgets/change_password_dialog.dart';
@@ -53,9 +47,7 @@ import '../services/store_access_service.dart';
 import '../services/main_section_url.dart';
 import 'staff_history_page.dart';
 import 'staff_page.dart';
-import 'helper_request_page.dart';
 import 'helper_me_page.dart';
-import 'store_map.dart';
 import '../services/realtime/realtime_sync_service.dart';
 import 'widgets/staff_role_header.dart';
 
@@ -82,7 +74,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   String? _ordersActivityTargetOrderId;
   int _ordersActivityTargetRequest = 0;
   int _ordersActivityNavigationRequest = 0;
-  String? _targetOrderId;
   String? _targetPosOrderId;
 
   NotificationController? _notificationController;
@@ -96,8 +87,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   Timer? _orderDelayTimer;
   StreamSubscription<void>? _orderDelaySubscription;
   StaffPresenceService? _staffPresenceService;
-  int _helperMobileTab = 0;
-  bool _helperChecklistVisible = false;
   String? _helperLocationName;
   OrderAutoAssignmentService? _orderAutoAssignmentService;
   StoreAccessService? _storeAccessService;
@@ -183,12 +172,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       _sessionRole,
     );
     _currentIndex = _mainSections.indexOf(initialSection);
-    if (_sessionRole == 'helper' && initialSection == MainSection.history) {
-      _helperMobileTab = 2;
-    }
-    if (_sessionRole == 'helper' && locationId != null) {
-      unawaited(_loadHelperLocationName(locationId));
-    }
     _mountedPageIndexes.add(_currentIndex!);
     WidgetsBinding.instance.addObserver(this);
 
@@ -354,14 +337,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _currentIndex = index;
-
-      if (_sessionRole == 'helper') {
-        if (resolved == MainSection.history) {
-          _helperMobileTab = 2;
-        } else if (resolved == MainSection.queue) {
-          _helperMobileTab = 0;
-        }
-      }
     });
 
     _updateStaffPresenceModule();
@@ -432,24 +407,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         MainSection.analytics => 'Analytics',
         MainSection.pos => 'Cash Monitor',
         MainSection.inventory => 'Inventory',
-        MainSection.approvals => 'Approval Center',
         MainSection.performance => 'Staff',
         MainSection.transactions => 'Transactions',
-        MainSection.storeMap => 'Store Map',
         MainSection.systemSettings => 'System Settings',
         _ => 'Main Screen',
       };
-    }
-
-    if (role == 'helper') {
-      const modules = <String>[
-        'Order Queue',
-        'Store map',
-        'History',
-        'Stock request',
-      ];
-
-      return modules[_helperMobileTab.clamp(0, 3)];
     }
 
     // Staff / cashier.
@@ -458,9 +420,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return 'POS System';
 
       case 1:
-        return 'Requests';
-
-      case 2:
         return 'History';
 
       default:
@@ -1391,21 +1350,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     });
   }
 
-  void _syncHelperWorkStatus() {
-    final presence = _staffPresenceService;
-    if (presence == null || _sessionRole != 'helper') return;
-
-    final preparing =
-        _helperChecklistVisible &&
-        _helperMobileTab == 0 &&
-        _currentMainSection == MainSection.queue;
-
-    unawaited(presence.setWorkMode(preparing ? staffPreparingModule : null));
-  }
-
   void _updateStaffPresenceModule() {
     _staffPresenceService?.updateModule(_currentModuleName());
-    _syncHelperWorkStatus();
   }
 
   void _handleSelectItem(InventoryItem item) {
@@ -1810,15 +1756,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         if (payload['category'] == 'storeAccess') {
           return _mainSections.contains(MainSection.systemSettings);
         }
-        if (payload['category'] != 'inventoryApproval') return false;
-        if (payload['status'] == 'pending') {
-          return widget.controller.currentUserRole?.toLowerCase() == 'admin' &&
-              _mainSections.contains(MainSection.approvals);
-        }
-        final role = widget.controller.currentUserRole?.toLowerCase();
-        return ((role == 'staff' || role == 'cashier') &&
-                _mainSections.contains(MainSection.cashierRequests)) ||
-            role == 'helper';
+        // Lite has no stock-request approvals.
+        return false;
       case NotificationType.inventoryAdded:
       case NotificationType.inventoryUpdated:
       case NotificationType.inventoryDeleted:
@@ -1847,25 +1786,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
         if (_openAdminActivity('Orders', orderId: orderId)) return true;
 
-        if (orderQueueIndex < 0) {
-          AppToast.error(
-            context,
-            'Order Queue is not available for this role.',
-          );
-          return false;
-        }
-
-        _selectMainIndex(
-          orderQueueIndex,
-          updateState: () {
-            _targetOrderId = orderId;
-            if (widget.controller.currentUserRole?.toLowerCase() == 'helper' &&
-                MediaQuery.sizeOf(context).width < 600) {
-              _helperMobileTab = 0;
-            }
-          },
-        );
-        return true;
+        // Lite has no order queue: orders open in POS or Orders & activity.
+        return false;
 
       case NotificationType.orderPrepared:
         if (orderId == null || orderId.isEmpty) {
@@ -1993,15 +1915,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         if (_openAdminActivity('Orders', orderId: orderId)) return true;
         final historyIndex = _mainSections.indexOf(MainSection.history);
         if (historyIndex < 0) return false;
-        _selectMainIndex(
-          historyIndex,
-          updateState: () {
-            if (widget.controller.currentUserRole?.toLowerCase() == 'helper' &&
-                MediaQuery.sizeOf(context).width < 600) {
-              _helperMobileTab = 2;
-            }
-          },
-        );
+        _selectMainIndex(historyIndex);
         return true;
 
       case NotificationType.inventoryAdded:
@@ -2041,36 +1955,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           _selectMainIndex(settingsIndex);
           return true;
         }
-        if (notification.payload['category'] != 'inventoryApproval') {
-          return false;
-        }
-        if (notification.payload['status'] != 'pending' &&
-            widget.controller.currentUserRole?.toLowerCase() == 'helper') {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => HelperRequestPage(
-                controller: widget.controller,
-                approvalChanges: widget.realtimeSync.approvalRequestChanges,
-              ),
-            ),
-          );
-          return true;
-        }
-        if (notification.payload['status'] != 'pending') {
-          final requestsIndex = _mainSections.indexOf(
-            MainSection.cashierRequests,
-          );
-          if (requestsIndex < 0) return false;
-          _selectMainIndex(requestsIndex);
-          return true;
-        }
-        final approvalsIndex = _mainSections.indexOf(MainSection.approvals);
-        if (approvalsIndex < 0) {
-          AppToast.error(context, 'Pending Approvals is Admin-only.');
-          return false;
-        }
-        _selectMainIndex(approvalsIndex);
-        return true;
+        // Lite has no stock-request approvals.
+        return false;
     }
   }
 
@@ -2413,64 +2299,28 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildMainContent() {
-    if (widget.controller.currentUserRole?.toLowerCase() == 'bodegero') {
-      return BodegeroQueuePage(
-        controller: widget.controller,
-        onLogout: () => unawaited(_handleLogout()),
-        // BODEGERO_PROFILE_NAV_PARITY_V1: Use the same profile modal/route
-        // as Admin, Cashier, and Helper. No extra Bodegero profile tab.
-        onProfile: _showProfileDialog,
-        // STORE_LOGOUT_COUNTDOWN_HEADER: Bodegero has its own app bar.
-        storeLogoutCountdown:
-            _showStoreLogoutCountdownChip && _storeLogoutRemainingSeconds > 0
-            ? _buildStoreLogoutCountdownChip()
-            : null,
-        storeHours: _cashierStoreStatus(),
-        approvalChanges: widget.realtimeSync.approvalRequestChanges,
-        presenceService: _staffPresenceService,
-        onModuleChanged: (module) =>
-            _staffPresenceService?.updateModule(module),
-      );
-    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth >= 600;
         final role =
-            widget.controller.currentUserRole?.toLowerCase() ?? 'staff';
+            widget.controller.currentUserRole?.toLowerCase() ?? 'cashier';
 
+        // Lite: the owner ('admin') runs the store; a cashier only sells.
+        // The indexes follow MainSection.forRole.
         final isAdmin = role == 'admin';
-        final isHelper = role == 'helper';
-        final isCashier = role == 'staff' || role == 'cashier';
+        final isCashier = !isAdmin;
 
         int pageIndex = 0;
-
         final int dashboardIndex = isAdmin ? pageIndex++ : -1;
-
         final int ordersActivityIndex = isAdmin ? pageIndex++ : -1;
-
         final int analyticsIndex = isAdmin ? pageIndex++ : -1;
-
-        final int posIndex = (isCashier || isAdmin) ? pageIndex++ : -1;
-
-        final int cashierRequestsIndex = isCashier ? pageIndex++ : -1;
-
-        final int orderQueueIndex = isHelper ? pageIndex++ : -1;
-
-        final int inventoryIndex = (isAdmin || isHelper) ? pageIndex++ : -1;
-
-        final int approvalsIndex = isAdmin ? pageIndex++ : -1;
-
+        final int posIndex = pageIndex++;
+        final int inventoryIndex = isAdmin ? pageIndex++ : -1;
         final int performanceIndex = isAdmin ? pageIndex++ : -1;
-
-        final int staffHistoryIndex = (isHelper || isCashier)
-            ? pageIndex++
-            : -1;
-
+        final int staffHistoryIndex = isCashier ? pageIndex++ : -1;
         final int transactionIndex = isAdmin ? pageIndex++ : -1;
-
-        final int mapIndex = isAdmin ? pageIndex++ : -1;
-
         final int systemSettingsIndex = isAdmin ? pageIndex++ : -1;
+        const int orderQueueIndex = -1;
 
         final pages = <Widget>[];
 
@@ -2498,13 +2348,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   updateState: () => _ordersActivityTab = 'Stock movements',
                 );
               },
-              onOpenApprovals: () => _selectMainIndex(approvalsIndex),
+              onOpenApprovals: () => _selectMainIndex(inventoryIndex),
               onOpenInventory: () => _selectMainIndex(inventoryIndex),
               onOpenStaff: () => _selectMainIndex(performanceIndex),
               staffPresence: _staffPresenceService,
             ),
           );
-
           pages.add(
             OrdersActivityPage(
               controller: widget.controller,
@@ -2515,7 +2364,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               targetOrderRequest: _ordersActivityTargetRequest,
             ),
           );
-
           pages.add(
             AnalyticsPage(
               controller: widget.controller,
@@ -2526,78 +2374,22 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           );
         }
 
+        // One-person checkout for both the owner and the cashier.
+        pages.add(
+          PosCartPage(
+            controller: widget.controller,
+            presenceService: _staffPresenceService,
+            targetOrderId: _targetPosOrderId,
+            onOrderOpened: () {
+              if (mounted) {
+                setState(() => _targetPosOrderId = null);
+              }
+            },
+          ),
+        );
+
         if (isAdmin) {
-          pages.add(
-            PosMonitorPage(
-              controller: widget.controller,
-              targetOrderId: _targetPosOrderId,
-              onOrderOpened: () {
-                if (mounted) {
-                  setState(() => _targetPosOrderId = null);
-                }
-              },
-            ),
-          );
-        } else if (isCashier) {
-          pages.add(
-            PosCartPage(
-              controller: widget.controller,
-              presenceService: _staffPresenceService,
-              autoAssignmentService: _orderAutoAssignmentService,
-              targetOrderId: _targetPosOrderId,
-              onOrderOpened: () {
-                if (mounted) {
-                  setState(() => _targetPosOrderId = null);
-                }
-              },
-            ),
-          );
-          pages.add(
-            CashierRequestsPage(
-              controller: widget.controller,
-              onOpenRegister: () => _selectMainIndex(posIndex),
-              approvalChanges: widget.realtimeSync.approvalRequestChanges,
-            ),
-          );
-        }
-
-        if (isHelper) {
-          pages.add(
-            OrderQueuePage(
-              controller: widget.controller,
-              presenceService: _staffPresenceService,
-              targetOrderId: _targetOrderId,
-              onOrderOpened: () {
-                if (mounted) {
-                  setState(() => _targetOrderId = null);
-                }
-              },
-              onChecklistVisibilityChanged: (visible) {
-                if (!mounted) return;
-                if (_helperChecklistVisible != visible) {
-                  setState(() => _helperChecklistVisible = visible);
-                }
-                _syncHelperWorkStatus();
-              },
-            ),
-          );
-        }
-
-        if (inventoryIndex >= 0) {
           pages.add(InventoryPage(controller: widget.controller));
-        }
-
-        if (isAdmin) {
-          pages.add(
-            ApprovalCenterPage(
-              controller: widget.controller,
-              onPendingCountChanged: (count) {
-                if (mounted && count != _pendingApprovalCount) {
-                  setState(() => _pendingApprovalCount = count);
-                }
-              },
-            ),
-          );
           pages.add(
             StaffPage(
               controller: widget.controller,
@@ -2605,9 +2397,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               presence: _staffPresenceService,
             ),
           );
-        }
-
-        if (isHelper || isCashier) {
+        } else {
           pages.add(
             StaffHistoryPage(
               controller: widget.controller,
@@ -2626,39 +2416,27 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   _openAdminActivity('Orders', orderId: orderId),
             ),
           );
-
-          pages.add(MapEditorPage(controller: widget.controller));
           final accessService = _storeAccessService;
-          if (accessService != null) {
-            pages.add(
-              SystemSettingsPage(
-                controller: widget.controller,
-                storeAccessService: accessService,
-              ),
-            );
-          }
-        }
-        if (isHelper) {
-          return _buildHelperUnifiedWorkspace(
-            pages: pages,
-            orderQueueIndex: orderQueueIndex,
-            inventoryIndex: inventoryIndex,
-            staffHistoryIndex: staffHistoryIndex,
-            posIndex: posIndex,
-            transactionIndex: transactionIndex,
+          pages.add(
+            accessService == null
+                ? const SizedBox.shrink()
+                : SystemSettingsPage(
+                    controller: widget.controller,
+                    storeAccessService: accessService,
+                  ),
           );
         }
 
-        if ((isHelper || isCashier) && isDesktop) {
+        if (isCashier && isDesktop) {
           return Scaffold(
             backgroundColor: _mainBg,
             body: Column(
               children: [
                 _buildTopNavBar(
-                  isHelper: isHelper,
+                  isHelper: false,
                   orderQueueIndex: orderQueueIndex,
                   posIndex: posIndex,
-                  cashierRequestsIndex: cashierRequestsIndex,
+                  cashierRequestsIndex: -1,
                   transactionIndex: transactionIndex,
                   inventoryIndex: inventoryIndex,
                   staffHistoryIndex: staffHistoryIndex,
@@ -2686,21 +2464,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                   ordersActivityIndex: ordersActivityIndex,
                   analyticsIndex: analyticsIndex,
                   inventoryIndex: inventoryIndex,
-                  approvalsIndex: approvalsIndex,
                   performanceIndex: performanceIndex,
-                  mapIndex: mapIndex,
                   systemSettingsIndex: systemSettingsIndex,
                 ),
                 Expanded(
                   child: Column(
                     children: [
-                      if (isAdmin)
-                        _buildAdminTopBar(
-                          orderQueueIndex: orderQueueIndex,
-                          posIndex: posIndex,
-                          transactionIndex: transactionIndex,
-                          inventoryIndex: inventoryIndex,
-                        ),
+                      _buildAdminTopBar(
+                        orderQueueIndex: orderQueueIndex,
+                        posIndex: posIndex,
+                        transactionIndex: transactionIndex,
+                        inventoryIndex: inventoryIndex,
+                      ),
                       Expanded(
                         child: IndexedStack(
                           index: _currentIndex,
@@ -2722,54 +2497,25 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         return Scaffold(
           backgroundColor: Colors.white,
           drawer: isAdmin ? _buildAdminMobileDrawer() : null,
-          appBar: isHelper
-              ? _buildHelperMobileAppBar(
-                  orderQueueIndex: orderQueueIndex,
-                  posIndex: posIndex,
-                  transactionIndex: transactionIndex,
-                  inventoryIndex: inventoryIndex,
-                )
-              : _buildMobileAppBar(
-                  isAdmin: isAdmin,
-                  orderQueueIndex: orderQueueIndex,
-                  posIndex: posIndex,
-                  transactionIndex: transactionIndex,
-                  inventoryIndex: inventoryIndex,
-                ),
-          body: isHelper
-              ? IndexedStack(
-                  index: _helperMobileTab,
-                  children: [
-                    pages[orderQueueIndex],
-                    _buildHelperMapPage(),
-                    pages[staffHistoryIndex],
-                    HelperRequestPage(
-                      controller: widget.controller,
-                      approvalChanges:
-                          widget.realtimeSync.approvalRequestChanges,
-                    ),
-                    _buildHelperMePage(),
-                  ],
-                )
-              : IndexedStack(
-                  index: _currentIndex,
-                  children: _lazyPageChildren(pages),
-                ),
+          appBar: _buildMobileAppBar(
+            isAdmin: isAdmin,
+            orderQueueIndex: orderQueueIndex,
+            posIndex: posIndex,
+            transactionIndex: transactionIndex,
+            inventoryIndex: inventoryIndex,
+          ),
+          body: IndexedStack(
+            index: _currentIndex,
+            children: _lazyPageChildren(pages),
+          ),
           floatingActionButton: _buildReportExportActions(
             showActiveStaff: isAdmin,
           ),
-          bottomNavigationBar: isHelper
-              ? _helperChecklistVisible
-                    ? null
-                    : _buildHelperMobileNavigationBar(
-                        orderQueueIndex: orderQueueIndex,
-                        staffHistoryIndex: staffHistoryIndex,
-                      )
-              : _buildMobileNavigationBar(
-                  isAdmin: isAdmin,
-                  isHelper: isHelper,
-                  isCashier: isCashier,
-                ),
+          bottomNavigationBar: _buildMobileNavigationBar(
+            isAdmin: isAdmin,
+            isHelper: false,
+            isCashier: isCashier,
+          ),
         );
       },
     );
@@ -2894,370 +2640,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       ],
     );
   }
-
-  Future<void> _loadHelperLocationName(String locationId) async {
-    try {
-      final row = await widget.controller.supabase
-          .from('locations')
-          .select('location_name')
-          .eq('id', locationId)
-          .maybeSingle();
-      if (!mounted || widget.controller.activeLocationId != locationId) return;
-      final name = row?['location_name']?.toString().trim();
-      if (name != null && name.isNotEmpty) {
-        setState(() => _helperLocationName = name);
-      }
-    } catch (error) {
-      debugPrint('[Helper] location name unavailable: $error');
-    }
-  }
-
-  Widget _buildHelperMapPage() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Padding(
-        padding: EdgeInsets.fromLTRB(20, 22, 20, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Store map',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF171717),
-              ),
-            ),
-            SizedBox(height: 4),
-            Text(
-              'Find products on the store floor.',
-              style: TextStyle(fontSize: 13, color: Color(0xFF736B65)),
-            ),
-          ],
-        ),
-      ),
-      Expanded(
-        child: StoreMap(
-          controller: widget.controller,
-          mode: MapMode.view,
-          viewStyle: MapViewStyle.twoD,
-          itemAssignmentEnabled: false,
-          fitEntireMap: true,
-        ),
-      ),
-    ],
-  );
-
-  Widget _buildHelperMePage() => HelperMePage(
-    controller: widget.controller,
-    locationName: _helperLocationName,
-    storeAccessSettings: _scheduledStoreAccessSettings,
-  );
-
-  void _selectHelperUnifiedTab(
-    int tab, {
-    required int orderQueueIndex,
-    required int staffHistoryIndex,
-  }) {
-    if (!mounted || tab < 0 || tab > 3) return;
-
-    setState(() {
-      _helperMobileTab = tab;
-    });
-
-    final targetIndex = tab == 2 ? staffHistoryIndex : orderQueueIndex;
-
-    if (_currentIndex != targetIndex) {
-      _selectMainIndex(targetIndex);
-    }
-
-    const modules = <String>[
-      'Order Queue',
-      'Store map',
-      'History',
-      'Stock request',
-    ];
-
-    _staffPresenceService?.updateModule(modules[tab]);
-    _syncHelperWorkStatus();
-  }
-
-  Widget _buildHelperUnifiedAvailability() {
-    final presence = _staffPresenceService;
-    if (presence == null) return const SizedBox.shrink();
-
-    return AnimatedBuilder(
-      animation: presence,
-      builder: (context, _) => StreamBuilder<List<CustomerOrder>>(
-        stream: widget.controller.streamOrders(),
-        initialData: widget.controller.currentOrders,
-        builder: (context, snapshot) {
-          final activeOrders =
-              activePreparationWorkloads(
-                snapshot.data ?? widget.controller.currentOrders,
-              )[widget.controller.currentUserId] ??
-              0;
-
-          final availability = resolveStaffAvailability(
-            isOnline: presence.isStarted,
-            isOnBreak: false,
-            isHelper: true,
-            activeOrders: activeOrders,
-            currentModule: presence.workMode,
-          );
-
-          final label = switch (availability) {
-            StaffAvailability.offline => 'Offline',
-            StaffAvailability.onBreak => 'Offline',
-            StaffAvailability.preparing => 'Preparing',
-            StaffAvailability.loading => 'Loading',
-            StaffAvailability.available => 'Available',
-          };
-
-          final color = switch (availability) {
-            StaffAvailability.preparing => const Color(0xFFC83D08),
-            StaffAvailability.loading => const Color(0xFFC83D08),
-            StaffAvailability.available => const Color(0xFF168047),
-            _ => const Color(0xFF45413E),
-          };
-
-          return Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: Chip(
-              backgroundColor: color,
-              side: BorderSide.none,
-              shape: const StadiumBorder(),
-              label: Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: _fontFam,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  // STAFF_STORE_HOURS_HEADER_FIX: Reuse the live store-hours clock for
-  // Helper and Bodegero. The widget reads the existing store-access settings;
-  // no store-hour values are hardcoded.
-  Widget _roleStoreHours() => SizedBox(
-    width: 224,
-    child: AdminStoreStatusClock(
-      resolveWindow: _resolveAdminStoreHoursWindow,
-      closureReason: _adminClosureReason,
-      compact: true,
-    ),
-  );
-
-  // On narrower screens, put store hours on its own compact row so tabs,
-  // availability, notifications, and the logout timer cannot overflow.
-  Widget _roleStoreHoursRow() => Container(
-    width: double.infinity,
-    height: 34,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    alignment: Alignment.centerLeft,
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      border: Border(bottom: BorderSide(color: Color(0xFFE8E3DF))),
-    ),
-    child: _roleStoreHours(),
-  );
-
-  Widget _buildHelperUnifiedWorkspace({
-    required List<Widget> pages,
-    required int orderQueueIndex,
-    required int inventoryIndex,
-    required int staffHistoryIndex,
-    required int posIndex,
-    required int transactionIndex,
-  }) {
-    void selectTab(int tab) {
-      _selectHelperUnifiedTab(
-        tab,
-        orderQueueIndex: orderQueueIndex,
-        staffHistoryIndex: staffHistoryIndex,
-      );
-    }
-
-    final width = MediaQuery.sizeOf(context).width;
-    final isMobile = width < 600;
-    final storeHoursBelow = width < 1120;
-    final selectedTab = _helperMobileTab.clamp(0, 3);
-
-    final helperPages = <Widget>[
-      pages[orderQueueIndex],
-      _buildHelperMapPage(),
-      pages[staffHistoryIndex],
-      HelperRequestPage(
-        controller: widget.controller,
-        approvalChanges: widget.realtimeSync.approvalRequestChanges,
-      ),
-    ];
-
-    return Scaffold(
-      backgroundColor: _mainBg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            StaffRoleHeader(
-              userName: widget.controller.currentUserName ?? 'Helper',
-              tabs: const ['Queue', 'Map', 'My orders', 'Requests'],
-              selectedTab: selectedTab,
-              onTabSelected: selectTab,
-
-              // Same profile modal used by Cashier.
-              onProfile: _showProfileDialog,
-
-              onLogout: () => unawaited(_handleLogout()),
-              showTabs: selectedTab != 0 || !_helperChecklistVisible,
-              extra: _cashierStoreStatus(),
-              availability: _buildHelperUnifiedAvailability(),
-              notifications: _buildNotificationControls(
-                orderQueueIndex: orderQueueIndex,
-                posIndex: posIndex,
-                transactionIndex: transactionIndex,
-                inventoryIndex: inventoryIndex,
-                iconColor: const Color(0xFF211F1D),
-                helperMobilePanel: isMobile,
-              ),
-            ),
-            if (storeHoursBelow) _roleStoreHoursRow(),
-
-            Expanded(
-              child: IndexedStack(index: selectedTab, children: helperPages),
-            ),
-          ],
-        ),
-      ),
-
-      // Cashier-style bottom navigation on mobile only.
-      bottomNavigationBar:
-          isMobile && (selectedTab != 0 || !_helperChecklistVisible)
-          ? NavigationBarTheme(
-              data: NavigationBarThemeData(
-                indicatorColor: _accent.withValues(alpha: 0.10),
-                labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
-                  (states) => TextStyle(
-                    fontFamily: _fontFam,
-                    fontSize: 11,
-                    fontWeight: states.contains(WidgetState.selected)
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                    color: states.contains(WidgetState.selected)
-                        ? _accent
-                        : _inactiveText,
-                  ),
-                ),
-              ),
-              child: NavigationBar(
-                height: 66,
-                backgroundColor: Colors.white,
-                surfaceTintColor: Colors.white,
-                selectedIndex: selectedTab,
-                labelBehavior:
-                    NavigationDestinationLabelBehavior.onlyShowSelected,
-                onDestinationSelected: selectTab,
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.listChecks),
-                    selectedIcon: Icon(LucideIcons.listChecks, color: _accent),
-                    label: 'Queue',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.map),
-                    selectedIcon: Icon(LucideIcons.map, color: _accent),
-                    label: 'Map',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.history),
-                    selectedIcon: Icon(LucideIcons.history, color: _accent),
-                    label: 'My orders',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(LucideIcons.clipboardPlus),
-                    selectedIcon: Icon(
-                      LucideIcons.clipboardPlus,
-                      color: _accent,
-                    ),
-                    label: 'Requests',
-                  ),
-                ],
-              ),
-            )
-          : null,
-
-      floatingActionButton: !isMobile ? _debugToolsButtons() : null,
-    );
-  }
-
-  Widget _buildHelperMobileNavigationBar({
-    required int orderQueueIndex,
-    required int staffHistoryIndex,
-  }) {
-    return BottomNavigationBar(
-      currentIndex: _helperMobileTab,
-      type: BottomNavigationBarType.fixed,
-      backgroundColor: Colors.white,
-      selectedItemColor: const Color(0xFFC83D08),
-      unselectedItemColor: const Color(0xFF746E68),
-      selectedFontSize: 11,
-      unselectedFontSize: 11,
-      showUnselectedLabels: true,
-      elevation: 0,
-      onTap: (index) {
-        setState(() => _helperMobileTab = index);
-        _selectMainIndex(index == 2 ? staffHistoryIndex : orderQueueIndex);
-      },
-      items: const [
-        BottomNavigationBarItem(
-          icon: Icon(LucideIcons.listChecks),
-          label: 'Queue',
-        ),
-        BottomNavigationBarItem(icon: Icon(LucideIcons.map), label: 'Map'),
-        BottomNavigationBarItem(
-          icon: Icon(LucideIcons.history),
-          label: 'History',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(LucideIcons.clipboardPlus),
-          label: 'Request',
-        ),
-        BottomNavigationBarItem(icon: Icon(LucideIcons.userRound), label: 'Me'),
-      ],
-    );
-  }
-
-  PreferredSizeWidget _buildHelperMobileAppBar({
-    required int orderQueueIndex,
-    required int posIndex,
-    required int transactionIndex,
-    required int inventoryIndex,
-  }) => PreferredSize(
-    preferredSize: const Size.fromHeight(64),
-    child: StaffRoleHeader(
-      userName: widget.controller.currentUserName ?? 'Helper',
-      tabs: const [],
-      selectedTab: _helperMobileTab,
-      onTabSelected: (_) {},
-      onProfile: _showProfileDialog,
-      onLogout: () => unawaited(_handleLogout()),
-      availability: _helperAvailabilityChip(),
-      notifications: _buildNotificationControls(
-        orderQueueIndex: orderQueueIndex,
-        posIndex: posIndex,
-        transactionIndex: transactionIndex,
-        inventoryIndex: inventoryIndex,
-        helperMobilePanel: true,
-      ),
-      showTabs: false,
-    ),
-  );
 
   PreferredSizeWidget _buildMobileAppBar({
     required bool isAdmin,
@@ -3454,9 +2836,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         label: 'Inventory',
       ),
       (
-        section: MainSection.approvals,
-        icon: LucideIcons.clipboardCheck,
-        label: 'Approvals',
+        section: MainSection.pos,
+        icon: LucideIcons.shoppingCart,
+        label: 'POS',
       ),
     ];
     return SafeArea(
@@ -3552,18 +2934,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               MainSection.ordersActivity,
               LucideIcons.receiptText,
               'Orders & activity',
-            ),
-            _adminDrawerItem(
-              drawerContext,
-              MainSection.approvals,
-              LucideIcons.clipboardCheck,
-              'Approvals',
-            ),
-            _adminDrawerItem(
-              drawerContext,
-              MainSection.storeMap,
-              LucideIcons.map,
-              'Store map',
             ),
             const SizedBox(height: 16),
             _adminDrawerHeading('Catalog'),
@@ -3691,9 +3061,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     required int ordersActivityIndex,
     required int analyticsIndex,
     required int inventoryIndex,
-    required int approvalsIndex,
     required int performanceIndex,
-    required int mapIndex,
     required int systemSettingsIndex,
   }) {
     return Container(
@@ -3751,12 +3119,6 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                       LucideIcons.receiptText,
                       'Orders & activity',
                     ),
-                    _buildSidebarItem(
-                      approvalsIndex,
-                      LucideIcons.clipboardCheck,
-                      'Approvals',
-                    ),
-                    _buildSidebarItem(mapIndex, LucideIcons.map, 'Store map'),
                     const SizedBox(height: 16),
                     _sidebarHeading('Catalog'),
                     _buildSidebarItem(
