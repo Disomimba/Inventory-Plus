@@ -9,3 +9,5 @@
 \ir 02_extras.sql
 \echo 'Creating the owner account...'
 \ir 03_owner.sql
+\echo 'Removing forecasting...'
+\ir 04_remove_forecasting.sql
