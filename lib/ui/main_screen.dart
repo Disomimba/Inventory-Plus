@@ -69,6 +69,9 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   int? _currentIndex;
+
+  /// Lite: the owner can switch to a full-screen POS to ring up sales.
+  bool _cashierMode = false;
   String _txTargetTab = 'Sales History';
   String _ordersActivityTab = 'Orders';
   String? _ordersActivityTargetOrderId;
@@ -350,10 +353,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (index < 0 || index >= _mainSections.length) return;
     final changed = index != _currentIndex;
     if (changed) FocusManager.instance.primaryFocus?.unfocus();
-    if (changed || updateState != null) {
+    // Opening any other page (for example from a notification) leaves
+    // Cashier mode, so that page shows with the owner's full navigation.
+    final leavesCashierMode =
+        _cashierMode && _mainSections[index] != MainSection.pos;
+    if (changed || updateState != null || leavesCashierMode) {
       setState(() {
         updateState?.call();
         _currentIndex = index;
+        if (leavesCashierMode) _cashierMode = false;
       });
     }
     final path = _mainSections[index].routePath;
@@ -2427,6 +2435,60 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           );
         }
 
+        if (isAdmin && _cashierMode) {
+          final notifications = _buildNotificationControls(
+            orderQueueIndex: orderQueueIndex,
+            posIndex: posIndex,
+            transactionIndex: transactionIndex,
+            inventoryIndex: inventoryIndex,
+          );
+          final body = IndexedStack(
+            index: _currentIndex,
+            children: _lazyPageChildren(pages),
+          );
+          if (isDesktop) {
+            return Scaffold(
+              backgroundColor: _mainBg,
+              body: Column(
+                children: [
+                  _buildCashierModeBar(notifications: notifications),
+                  Expanded(child: body),
+                ],
+              ),
+            );
+          }
+          return Scaffold(
+            backgroundColor: Colors.white,
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              backgroundColor: Colors.white,
+              toolbarHeight: 64,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              titleSpacing: 16,
+              title: const Text(
+                'Cashier mode',
+                style: TextStyle(
+                  color: _darkText,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
+                  fontFamily: _fontFam,
+                ),
+              ),
+              actions: [
+                _buildCashierModeToggle(compact: true),
+                notifications,
+                const SizedBox(width: 8),
+              ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(color: const Color(0xFFE8E3DF), height: 1),
+              ),
+            ),
+            body: body,
+          );
+        }
+
         if (isCashier && isDesktop) {
           return Scaffold(
             backgroundColor: _mainBg,
@@ -2708,6 +2770,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         ],
       ),
       actions: [
+        _buildCashierModeToggle(compact: true),
         _buildNotificationControls(
           orderQueueIndex: orderQueueIndex,
           posIndex: posIndex,
@@ -3022,12 +3085,131 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
               closureReason: _adminClosureReason,
             ),
           ),
+          _buildCashierModeToggle(),
+          const SizedBox(width: 12),
           _buildNotificationControls(
             orderQueueIndex: orderQueueIndex,
             posIndex: posIndex,
             transactionIndex: transactionIndex,
             inventoryIndex: inventoryIndex,
           ),
+        ],
+      ),
+    );
+  }
+
+  void _setCashierMode(bool enabled) {
+    final target = _mainSections.indexOf(
+      enabled ? MainSection.pos : MainSection.dashboard,
+    );
+    setState(() => _cashierMode = enabled);
+    if (target >= 0) _selectMainIndex(target);
+  }
+
+  /// Owner-only switch between the full owner view and a full-screen POS.
+  Widget _buildCashierModeToggle({bool compact = false}) {
+    final on = _cashierMode;
+    final color = on ? _accent : _inactiveText;
+    return Semantics(
+      label: 'Cashier mode',
+      toggled: on,
+      button: true,
+      child: Tooltip(
+        message: on
+            ? 'Turn off to go back to the owner view'
+            : 'Full-screen POS for ringing up sales',
+        child: InkWell(
+          key: const ValueKey('cashier-mode-toggle'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => _setCashierMode(!on),
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.only(left: 12, right: 2),
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFFFFF1EA) : Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: on ? _accent : const Color(0xFFE8E3DF),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(LucideIcons.shoppingCart, size: 16, color: color),
+                if (!compact) ...[
+                  const SizedBox(width: 7),
+                  Text(
+                    'Cashier mode',
+                    style: TextStyle(
+                      color: on ? _accent : _darkText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: _fontFam,
+                    ),
+                  ),
+                ],
+                ExcludeSemantics(
+                  child: Transform.scale(
+                    scale: 0.75,
+                    child: Switch(
+                      value: on,
+                      onChanged: _setCashierMode,
+                      activeTrackColor: _accent,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCashierModeBar({required Widget notifications}) {
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFE8E3DF))),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: _accent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              LucideIcons.shoppingCart,
+              color: Colors.white,
+              size: 17,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Text(
+            'Cashier mode',
+            style: TextStyle(
+              color: _darkText,
+              fontWeight: FontWeight.w900,
+              fontSize: 16,
+              fontFamily: _fontFam,
+            ),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: AdminStoreStatusClock(
+              resolveWindow: _resolveAdminStoreHoursWindow,
+              closureReason: _adminClosureReason,
+            ),
+          ),
+          _buildCashierModeToggle(),
+          const SizedBox(width: 12),
+          notifications,
         ],
       ),
     );
