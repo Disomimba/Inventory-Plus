@@ -37,7 +37,7 @@ extension _SettingsDashboard on _SystemSettingsPageState {
 
   bool get _dashboardSectionDirty {
     return switch (_selectedSettingsSection) {
-      _SettingsSection.stock => _thresholdDraftDirty,
+      _SettingsSection.stock => false,
       _SettingsSection.hours => _storeAccessDraftDirty,
       _SettingsSection.pos =>
         _posDetailsDirty ||
@@ -67,7 +67,6 @@ extension _SettingsDashboard on _SystemSettingsPageState {
 
   bool get _dashboardSaving =>
       _isSavingDashboard ||
-      _isSavingThresholds ||
       _isSavingStoreAccess ||
       _isSavingDiscountLimit ||
       _isUploadingQr;
@@ -216,7 +215,6 @@ extension _SettingsDashboard on _SystemSettingsPageState {
     if (!_dashboardSectionDirty || _dashboardSaving) return;
     switch (_selectedSettingsSection) {
       case _SettingsSection.stock:
-        await _saveGlobalThresholds();
         return;
       case _SettingsSection.hours:
         await _saveStoreAccessSettings();
@@ -241,11 +239,6 @@ extension _SettingsDashboard on _SystemSettingsPageState {
   void _discardDashboardSection() {
     switch (_selectedSettingsSection) {
       case _SettingsSection.stock:
-        final value = _thresholdBaseline;
-        if (value != null) {
-          _lowPercentCtrl.text = _formatPct(value.low);
-          _criticalPercentCtrl.text = _formatPct(value.critical);
-        }
         break;
       case _SettingsSection.hours:
         final value = _storeAccessBaseline;
@@ -436,7 +429,7 @@ extension _SettingsDashboard on _SystemSettingsPageState {
                               child: Row(
                                 children: [
                                   _mobileSectionTab(
-                                    'Stock & units',
+                                    'Units',
                                     _SettingsSection.stock,
                                   ),
                                   _mobileSectionTab(
@@ -455,7 +448,7 @@ extension _SettingsDashboard on _SystemSettingsPageState {
                               child: Column(
                                 children: [
                                   _sectionButton(
-                                    'Stock & units',
+                                    'Units',
                                     _SettingsSection.stock,
                                   ),
                                   _sectionButton(
@@ -585,13 +578,13 @@ extension _SettingsDashboard on _SystemSettingsPageState {
 
   Widget _settingsCard({bool mobile = false}) {
     final title = switch (_selectedSettingsSection) {
-      _SettingsSection.stock => 'Stock & units',
+      _SettingsSection.stock => 'Units',
       _SettingsSection.hours => 'Store hours & access',
       _SettingsSection.pos => 'POS settings',
     };
     final subtitle = switch (_selectedSettingsSection) {
       _SettingsSection.stock =>
-        'Stock alerts and the units products can be sold in.',
+        'The units products can be sold in. Set stock warnings on each item.',
       _SettingsSection.hours => 'When the store is open and staff may sign in.',
       _SettingsSection.pos => 'Discount rules and GCash checkout details.',
     };
@@ -706,13 +699,11 @@ extension _SettingsDashboard on _SystemSettingsPageState {
             ),
             child: body,
           ),
-          if (_dashboardError != null ||
-              (_selectedSettingsSection == _SettingsSection.stock &&
-                  _thresholdError != null))
+          if (_dashboardError != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(26, 0, 26, 18),
               child: Text(
-                _dashboardError ?? _thresholdError!,
+                _dashboardError!,
                 style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 13),
               ),
             ),
@@ -780,47 +771,6 @@ extension _SettingsDashboard on _SystemSettingsPageState {
   Widget _stockSection() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      LayoutBuilder(
-        builder: (context, constraints) => constraints.maxWidth < 600
-            ? Row(
-                children: [
-                  Expanded(
-                    child: _numberField(
-                      'Critical (% of 7-day sales)',
-                      _criticalPercentCtrl,
-                      width: double.infinity,
-                      compact: true,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _numberField(
-                      'Low stock (% of 7-day sales)',
-                      _lowPercentCtrl,
-                      width: double.infinity,
-                      compact: true,
-                    ),
-                  ),
-                ],
-              )
-            : Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                children: [
-                  _numberField(
-                    'Critical (% of 7-day sales)',
-                    _criticalPercentCtrl,
-                  ),
-                  _numberField('Low stock (% of 7-day sales)', _lowPercentCtrl),
-                ],
-              ),
-      ),
-      const SizedBox(height: 20),
-      StockThresholdPreview(
-        lowPercent: double.tryParse(_lowPercentCtrl.text),
-        criticalPercent: double.tryParse(_criticalPercentCtrl.text),
-      ),
-      const SizedBox(height: 28),
       const Text(
         'Measurement units',
         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),

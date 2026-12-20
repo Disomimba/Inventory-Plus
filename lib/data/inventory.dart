@@ -103,6 +103,20 @@ class InventoryItem {
   final String? binNumber;
   final String unit;
 
+  /// Lite: warn when stock falls to this quantity (owner sets it per product).
+  final double? lowStockQuantity;
+
+  /// Lite: or warn at this percentage of [maxQuantity].
+  final double? lowStockPercent;
+
+  /// The stock level at which this product shows as Low, or null for none.
+  double? get lowStockLevel {
+    if (lowStockQuantity != null) return lowStockQuantity;
+    final percent = lowStockPercent;
+    if (percent == null || maxQuantity <= 0) return null;
+    return maxQuantity * percent / 100;
+  }
+
   String get displayName {
     final selectedColor = color?.trim();
     return selectedColor == null || selectedColor.isEmpty
@@ -129,6 +143,8 @@ class InventoryItem {
     this.shelfLevel,
     this.binNumber,
     this.unit = 'pcs',
+    this.lowStockQuantity,
+    this.lowStockPercent,
   });
 
   factory InventoryItem.fromSupabase(Map<String, dynamic> map) {
@@ -153,6 +169,8 @@ class InventoryItem {
       shelfLevel: map['shelf_level'],
       binNumber: map['bin_number'],
       unit: map['unit'] ?? 'pcs',
+      lowStockQuantity: (map['low_stock_quantity'] as num?)?.toDouble(),
+      lowStockPercent: (map['low_stock_percent'] as num?)?.toDouble(),
     );
   }
 
@@ -175,6 +193,9 @@ class InventoryItem {
     String? shelfLevel,
     String? binNumber,
     String? unit,
+    double? lowStockQuantity,
+    double? lowStockPercent,
+    bool clearStockWarning = false,
   }) {
     return InventoryItem(
       id: id,
@@ -195,6 +216,12 @@ class InventoryItem {
       shelfLevel: shelfLevel ?? this.shelfLevel,
       binNumber: binNumber ?? this.binNumber,
       unit: unit ?? this.unit,
+      lowStockQuantity: clearStockWarning
+          ? null
+          : lowStockQuantity ?? this.lowStockQuantity,
+      lowStockPercent: clearStockWarning
+          ? null
+          : lowStockPercent ?? this.lowStockPercent,
     );
   }
 }
@@ -231,6 +258,8 @@ class CustomerOrderItem {
     'product_name': productName,
     'quantity': quantity,
     'requires_loading': requiresLoading,
+    // Lite: an owner-changed price for this sale only.
+    if (unitPrice != null) 'unit_price': unitPrice,
   };
 
   factory CustomerOrderItem.fromJson(

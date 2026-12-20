@@ -1511,7 +1511,7 @@ class _OrderLineItem {
     productId: json['product_id']?.toString() ?? '',
     productName: json['product_name']?.toString() ?? 'Unknown Item',
     quantity: (json['quantity'] as num?)?.toDouble() ?? 0,
-    price: (json['price'] as num?)?.toDouble() ?? 0.0,
+    price: ((json['unit_price'] ?? json['price']) as num?)?.toDouble() ?? 0.0,
   );
 }
 

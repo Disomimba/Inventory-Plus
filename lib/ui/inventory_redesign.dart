@@ -29,13 +29,21 @@ String _qty(double value) => value == value.roundToDouble()
     ? value.toInt().toString()
     : value.toStringAsFixed(2);
 
-double _stockCoverageFraction(double onHand, double sevenDaySales) =>
-    sevenDaySales <= 0 ? 0.0 : (onHand / sevenDaySales).clamp(0.0, 1.0);
-
-String _stockCoverageLabel(double onHand, double sevenDaySales) {
-  if (sevenDaySales <= 0) return 'No recent sales';
-  final weeks = onHand <= 0 ? 0.0 : onHand / sevenDaySales;
-  return '${weeks.toStringAsFixed(1)} wk cover';
+/// Lite: the owner's per-product stock warning, as a title and a detail line.
+({String title, String detail}) _stockWarningText(InventoryItem item) {
+  final level = item.lowStockLevel;
+  if (level == null) {
+    return (title: 'No warning', detail: 'Set it in the item details');
+  }
+  final title = 'Warns at ${_qty(level)} ${item.unit}';
+  final percent = item.lowStockPercent;
+  if (item.lowStockQuantity == null && percent != null) {
+    return (
+      title: title,
+      detail: '${_qty(percent)}% of ${_qty(item.maxQuantity)} max',
+    );
+  }
+  return (title: title, detail: 'Fixed quantity');
 }
 
 String _money(double amount) {
@@ -284,13 +292,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                                 "Low stock  ${countForStatus('low')}",
                                 draftStatus == 'low',
                                 () => updateDialog(() => draftStatus = 'low'),
-                              ),
-                              _choicePill(
-                                "Critical  ${countForStatus('critical')}",
-                                draftStatus == 'critical',
-                                () => updateDialog(
-                                  () => draftStatus = 'critical',
-                                ),
                               ),
                               _choicePill(
                                 "Dead stock  ${countForStatus('dead')}",
@@ -577,10 +578,10 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
     final page = _page.clamp(0, pages - 1).toInt();
     final visible = filtered.skip(page * _perPage).take(_perPage).toList();
 
-    final critical = active
+    final lowCount = active
         .where(
           (item) =>
-              widget.controller.stockStatusFor(item) == StockStatus.critical,
+              widget.controller.stockStatusFor(item) == StockStatus.low,
         )
         .length;
     final out = active
@@ -705,8 +706,8 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                         SizedBox(
                           width: cardWidth,
                           child: _metric(
-                            'Critical stock',
-                            '$critical',
+                            'Low stock',
+                            '$lowCount',
                             LucideIcons.alertCircle,
                             const Color(0xFFDC2626),
                             const Color(0xFFFEF2F2),
@@ -1076,12 +1077,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                     const SizedBox(width: 8),
                     _inventoryStatusTab('Low', 'low', counts['low']!),
                     const SizedBox(width: 8),
-                    _inventoryStatusTab(
-                      'Critical',
-                      'critical',
-                      counts['critical']!,
-                    ),
-                    const SizedBox(width: 8),
                     _inventoryStatusTab('Dead stock', 'dead', counts['dead']!),
                     const SizedBox(width: 8),
                     _inventoryStatusTab('Out of stock', 'out', counts['out']!),
@@ -1197,9 +1192,8 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                               children: [
                                 _inventoryHeading('Product', 5),
                                 _inventoryHeading('Category', 2),
-                                _inventoryHeading('Location', 3),
                                 _inventoryHeading('Current stock', 2),
-                                _inventoryHeading('Stock coverage (7d)', 4),
+                                _inventoryHeading('Stock warning', 4),
                                 _inventoryHeading('Price', 2, right: 16),
                                 _inventoryHeading('Status', 2),
                               ],
@@ -1313,11 +1307,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
         ),
       );
 
-  String _inventoryLocation(InventoryItem item) {
-    final shelf = item.shelfLevel?.trim();
-    return shelf == null || shelf.isEmpty ? '—' : 'Level $shelf';
-  }
-
   Widget _inventoryThumbnail(InventoryItem item, {double size = 36}) =>
       HoverImagePreview(
         imageUrl: item.imageUrl,
@@ -1347,7 +1336,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
 
   Widget _inventoryReferenceRow(InventoryItem item, bool disabled) {
     final status = widget.controller.stockStatusFor(item);
-    final sevenDaySales = widget.controller.baselineFor(item);
     final color = disabled ? _warmMuted : _statusColor(status);
     final label = disabled
         ? 'Inactive'
@@ -1356,7 +1344,7 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
         : status == StockStatus.low
         ? 'Low'
         : _statusLabel(status);
-    final fraction = _stockCoverageFraction(item.quantity, sevenDaySales);
+    final warning = _stockWarningText(item);
     return Material(
       color: Colors.white,
       child: InkWell(
@@ -1419,15 +1407,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                 ),
               ),
               Expanded(
-                flex: 3,
-                child: Text(
-                  _inventoryLocation(item),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: _ink),
-                ),
-              ),
-              Expanded(
                 flex: 2,
                 child: Text(
                   '${_qty(item.quantity)} ${item.unit}',
@@ -1444,29 +1423,18 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (sevenDaySales > 0)
-                        Tooltip(
-                          message: 'Full bar means at least 1 week of stock at the recent sales rate',
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: fraction,
-                              minHeight: 5,
-                              backgroundColor: const Color(0xFFEEECE8),
-                              valueColor: AlwaysStoppedAnimation<Color>(color),
-                            ),
-                          ),
-                        )
-                      else
-                        const Text(
-                          'Coverage unavailable',
-                          style: TextStyle(fontSize: 10, color: _warmMuted),
+                      Text(
+                        warning.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: item.lowStockLevel == null ? _warmMuted : _ink,
                         ),
+                      ),
                       const SizedBox(height: 4),
                       Text(
-                        sevenDaySales <= 0
-                            ? 'No sales in last 7 days'
-                            : _stockCoverageLabel(item.quantity, sevenDaySales),
+                        warning.detail,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 10, color: _warmMuted),
@@ -1525,7 +1493,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
     const statusLabels = <String, String>{
       'ok': 'In stock',
       'low': 'Low stock',
-      'critical': 'Critical',
       'out': 'Out of stock',
       'dead': 'Dead stock',
     };
@@ -1861,22 +1828,9 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: Divider(height: 1, color: _border),
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _mobileItemDetail(
-                        'Category',
-                        item.category.isEmpty ? '—' : item.category,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _mobileItemDetail(
-                        'Location',
-                        _inventoryLocation(item),
-                      ),
-                    ),
-                  ],
+                _mobileItemDetail(
+                  'Category',
+                  item.category.isEmpty ? '—' : item.category,
                 ),
               ],
             ),
@@ -2027,7 +1981,6 @@ class _InventoryRedesignState extends State<InventoryRedesign> {
       ('all', 'All statuses'),
       ('ok', 'In stock'),
       ('low', 'Low stock'),
-      ('critical', 'Critical'),
       ('dead', 'Dead stock'),
       ('out', 'Out of stock'),
     ];
@@ -3099,7 +3052,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
         : status == StockStatus.low
         ? 'Low'
         : _statusLabel(status);
-    final sevenDaySales = widget.controller.baselineFor(item);
     final statusColor = disabled ? _warmMuted : _statusColor(status);
     final canEdit = widget.controller.isAdmin;
 
@@ -3232,51 +3184,7 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            if (sevenDaySales > 0)
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: LinearProgressIndicator(
-                                      value: _stockCoverageFraction(
-                                        item.quantity,
-                                        sevenDaySales,
-                                      ),
-                                      minHeight: 5,
-                                      backgroundColor: const Color(0xFFEEECE8),
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        statusColor,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    _stockCoverageLabel(
-                                      item.quantity,
-                                      sevenDaySales,
-                                    ),
-                                    style: const TextStyle(
-                                      color: _warmMuted,
-                                      fontSize: 9,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              const Text(
-                                'Coverage unavailable · no sales in 7 days',
-                                style: TextStyle(color: _warmMuted, fontSize: 9),
-                              ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${_qty(item.quantity)} ${item.unit} on hand · '
-                              '${_qty(sevenDaySales)} sold in 7 days',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: _warmMuted,
-                                fontSize: 9,
-                              ),
-                            ),
+                            _stockWarningRow(item, canEdit, fontSize: 10),
                           ],
                         ),
                       ),
@@ -3292,7 +3200,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                       child: Row(
                         children: [
                           Expanded(child: _referenceTabButton('Details', 0)),
-                          Expanded(child: _referenceTabButton('Location', 1)),
                           Expanded(
                             child: _referenceTabButton(
                               'History ${_history.length}',
@@ -3304,7 +3211,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                     ),
                     const SizedBox(height: 12),
                     if (_referenceTab == 0) _referenceDetails(item, canEdit),
-                    if (_referenceTab == 1) _referenceLocation(item, canEdit),
                     if (_referenceTab == 2) _referenceHistory(),
                   ],
                 ),
@@ -3379,9 +3285,7 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
         : status == StockStatus.low
         ? 'Low'
         : _statusLabel(status);
-    final sevenDaySales = widget.controller.baselineFor(item);
     final statusColor = disabled ? _warmMuted : _statusColor(status);
-    final fraction = _stockCoverageFraction(item.quantity, sevenDaySales);
     final canEdit = widget.controller.isAdmin;
     return SafeArea(
       child: Column(
@@ -3493,57 +3397,7 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            if (sevenDaySales > 0)
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Tooltip(
-                                      message: 'Full bar means at least 1 week of stock at the recent sales rate',
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(4),
-                                        child: LinearProgressIndicator(
-                                          value: fraction,
-                                          minHeight: 7,
-                                          backgroundColor: const Color(
-                                            0xFFEEECE8,
-                                          ),
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                statusColor,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 20),
-                                  Text(
-                                    _stockCoverageLabel(
-                                      item.quantity,
-                                      sevenDaySales,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: _warmMuted,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            else
-                              const Text(
-                                'Coverage unavailable · no sales in 7 days',
-                                style: TextStyle(fontSize: 13, color: _warmMuted),
-                              ),
-                            const SizedBox(height: 5),
-                            Text(
-                              '${_qty(item.quantity)} ${item.unit} on hand · '
-                              '${_qty(sevenDaySales)} sold in 7 days',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: _warmMuted,
-                              ),
-                            ),
+                            _stockWarningRow(item, canEdit, fontSize: 12),
                           ],
                         ),
                       ),
@@ -3560,7 +3414,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _referenceTabButton('Details', 0),
-                        _referenceTabButton('Location', 1),
                         _referenceTabButton(
                           'Stock history ${_history.length}',
                           2,
@@ -3570,7 +3423,6 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
                   ),
                   const SizedBox(height: 26),
                   if (_referenceTab == 0) _referenceDetails(item, canEdit),
-                  if (_referenceTab == 1) _referenceLocation(item, canEdit),
                   if (_referenceTab == 2) _referenceHistory(),
                 ],
               ),
@@ -3941,54 +3793,311 @@ class _ItemDetailsDrawerState extends State<_ItemDetailsDrawer> {
     ],
   );
 
-  // Lite has no store map: an item's location is its shelf level.
-  Widget _referenceLocation(InventoryItem item, bool canEdit) =>
-      _referenceLevelField(canEdit);
-
-  Widget _referenceLevelField(bool canEdit) {
-    final level = _shelfController.text.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  /// Lite: on-hand stock and the owner's per-product warning level.
+  Widget _stockWarningRow(
+    InventoryItem item,
+    bool canEdit, {
+    required double fontSize,
+  }) {
+    final warning = _stockWarningText(item);
+    return Row(
       children: [
-        const Text('Level', style: TextStyle(fontSize: 12, color: _ink)),
-        const SizedBox(height: 7),
-        if (!canEdit)
-          InputDecorator(
-            decoration: _referenceInputDecoration(),
-            child: Text(
-              level.isEmpty ? 'No level' : 'Level $level',
-              style: const TextStyle(fontSize: 13, color: _ink),
-            ),
-          )
-        else
-          AppStyledDropdown<String>(
-            value: level,
-            decoration: _referenceInputDecoration(),
-            items: [
-              if (level.isNotEmpty && !isValidProductLevel(level))
-                DropdownMenuItem<String>(
-                  value: level,
-                  enabled: false,
-                  child: Text('Invalid level: $level'),
-                ),
-              const DropdownMenuItem<String>(
-                value: '',
-                child: Text('No level'),
+        Expanded(
+          child: Text(
+            '${_qty(item.quantity)} ${item.unit} on hand · ${warning.title}'
+            '${item.lowStockLevel == null ? '' : ' (${warning.detail})'}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: fontSize, color: _warmMuted),
+          ),
+        ),
+        if (canEdit)
+          TextButton(
+            key: const ValueKey('set-stock-warning'),
+            onPressed: () => _editStockWarning(item),
+            style: TextButton.styleFrom(
+              foregroundColor: _warmOrange,
+              visualDensity: VisualDensity.compact,
+              textStyle: TextStyle(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
               ),
-              for (var number = 1; number <= maxProductLevel; number++)
-                DropdownMenuItem<String>(
-                  value: '$number',
-                  child: Text('Level $number'),
-                ),
-            ],
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => _shelfController.text = value);
-              }
-            },
+            ),
+            child: const Text('Set warning'),
           ),
       ],
     );
+  }
+
+  Future<void> _editStockWarning(InventoryItem item) async {
+    // 0: no warning, 1: fixed quantity, 2: percentage of max quantity.
+    var mode = item.lowStockQuantity != null
+        ? 1
+        : item.lowStockPercent != null
+        ? 2
+        : 0;
+    final quantityCtrl = TextEditingController(
+      text: item.lowStockQuantity == null ? '' : _qty(item.lowStockQuantity!),
+    );
+    final maxCtrl = TextEditingController(
+      text: item.maxQuantity > 0 ? _qty(item.maxQuantity) : '',
+    );
+    final percentCtrl = TextEditingController(
+      text: item.lowStockPercent == null ? '20' : _qty(item.lowStockPercent!),
+    );
+    String? error;
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> save() async {
+            double? quantity;
+            double? percent;
+            double? max;
+            if (mode == 1) {
+              quantity = double.tryParse(quantityCtrl.text.trim());
+              if (quantity == null || quantity < 0) {
+                setDialogState(() => error = 'Enter a quantity of 0 or more.');
+                return;
+              }
+            } else if (mode == 2) {
+              max = double.tryParse(maxCtrl.text.trim());
+              percent = double.tryParse(percentCtrl.text.trim());
+              if (max == null || max <= 0) {
+                setDialogState(() => error = 'Enter a max quantity above 0.');
+                return;
+              }
+              if (percent == null || percent <= 0 || percent > 100) {
+                setDialogState(
+                  () => error = 'Enter a percentage from 1 to 100.',
+                );
+                return;
+              }
+            }
+            setDialogState(() {
+              saving = true;
+              error = null;
+            });
+            try {
+              await widget.controller.updateStockWarning(
+                item,
+                lowStockQuantity: quantity,
+                lowStockPercent: percent,
+                maxQuantity: max,
+              );
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              if (mounted) setState(() {});
+            } catch (e) {
+              setDialogState(() {
+                saving = false;
+                error = e is AppUserFacingException
+                    ? e.message
+                    : 'Could not save the warning. Try again.';
+              });
+            }
+          }
+
+          Widget option(int value, String title, String detail) {
+            final selected = mode == value;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('stock-warning-mode-$value'),
+                  onTap: saving
+                      ? null
+                      : () => setDialogState(() {
+                          mode = value;
+                          error = null;
+                        }),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? const Color(0xFFFFF1E9) : Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: selected ? _accent : const Color(0xFFE3DED7),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected
+                              ? LucideIcons.circleCheck
+                              : LucideIcons.circle,
+                          size: 18,
+                          color: selected ? _accent : _warmMuted,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: selected ? _accent : _ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                detail,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: _warmMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          InputDecoration field(String label, {String? suffix}) =>
+              InputDecoration(
+                labelText: label,
+                suffixText: suffix,
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFFFAF8F6),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: _accent, width: 2),
+                ),
+              );
+
+          const numberKeyboard = TextInputType.numberWithOptions(
+            decimal: true,
+          );
+
+          return AppDialog(
+            icon: LucideIcons.bell,
+            color: _accent,
+            title: 'Stock warning',
+            subtitle: item.displayName,
+            maxWidth: 460,
+            actions: [
+              OutlinedButton(
+                onPressed: saving
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _ink,
+                  side: const BorderSide(color: _border),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('stock-warning-save'),
+                onPressed: saving ? null : save,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text('Save'),
+              ),
+            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Show this item as Low when its stock falls to:',
+                  style: TextStyle(color: _slate, fontSize: 14, height: 1.5),
+                ),
+                const SizedBox(height: 12),
+                option(0, 'No warning', 'Only flag it when it runs out'),
+                option(1, 'A fixed quantity', 'For example, warn at 5 ${item.unit}'),
+                if (mode == 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 12),
+                    child: TextField(
+                      key: const ValueKey('stock-warning-quantity'),
+                      controller: quantityCtrl,
+                      keyboardType: numberKeyboard,
+                      decoration: field('Warn at', suffix: item.unit),
+                    ),
+                  ),
+                option(
+                  2,
+                  'A percentage of the max quantity',
+                  'For example, warn at 20% of a full stock of 50',
+                ),
+                if (mode == 2)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('stock-warning-max'),
+                            controller: maxCtrl,
+                            keyboardType: numberKeyboard,
+                            decoration: field('Max quantity', suffix: item.unit),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 120,
+                          child: TextField(
+                            key: const ValueKey('stock-warning-percent'),
+                            controller: percentCtrl,
+                            keyboardType: numberKeyboard,
+                            decoration: field('Warn at', suffix: '%'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    error!,
+                    style: const TextStyle(color: _warmRed, fontSize: 13),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    quantityCtrl.dispose();
+    maxCtrl.dispose();
+    percentCtrl.dispose();
   }
 
   void _changeHistoryPage(int page) {

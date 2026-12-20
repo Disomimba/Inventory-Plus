@@ -823,19 +823,49 @@ class InventoryController {
     return base <= 0 ? 100 : (item.quantity / base) * 100;
   }
 
+  /// Lite: each product has its own warning level (a fixed quantity or a
+  /// percentage of its max quantity) instead of store-wide thresholds.
   StockStatus stockStatusFor(InventoryItem item) {
     if (item.quantity <= 0) return StockStatus.out;
-    final sales = baselineFor(item);
-    if (sales <= 0) return StockStatus.ok;
-    if (item.quantity <=
-        RollingStockThreshold.threshold(sales, globalCriticalPct)) {
-      return StockStatus.critical;
-    }
-    if (item.quantity <=
-        RollingStockThreshold.threshold(sales, globalLowStockPct)) {
-      return StockStatus.low;
-    }
+    final level = item.lowStockLevel;
+    if (level != null && item.quantity <= level) return StockStatus.low;
     return StockStatus.ok;
+  }
+
+  /// Saves one product's stock warning. Pass both values as null to turn the
+  /// warning off. [maxQuantity] is required for the percentage mode.
+  Future<void> updateStockWarning(
+    InventoryItem item, {
+    double? lowStockQuantity,
+    double? lowStockPercent,
+    double? maxQuantity,
+  }) async {
+    final saved = await supabase.rpc(
+      'product_stock_warning_update_v1',
+      params: <String, dynamic>{
+        'p_session_token': _requireSessionToken(),
+        'p_product_id': item.id,
+        'p_low_stock_quantity': lowStockQuantity,
+        'p_low_stock_percent': lowStockPercent,
+        'p_max_quantity': maxQuantity,
+      },
+    );
+    if (saved != true) {
+      throw const AppUserFacingException(
+        'Stock warning was not saved. Refresh inventory and try again.',
+      );
+    }
+    final index = _items.indexWhere((candidate) => candidate.id == item.id);
+    if (index != -1) {
+      _items[index] = _items[index].copyWith(
+        clearStockWarning: true,
+        maxQuantity: maxQuantity,
+      ).copyWith(
+        lowStockQuantity: lowStockQuantity,
+        lowStockPercent: lowStockPercent,
+      );
+      _publishInventorySnapshot();
+    }
   }
 
   List<InventoryItem> get disabledItems => List.unmodifiable(_disabledItems);

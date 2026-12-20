@@ -11,3 +11,7 @@
 \ir 03_owner.sql
 \echo 'Removing forecasting...'
 \ir 04_remove_forecasting.sql
+\echo 'Adding per-product stock warnings...'
+\ir 05_product_stock_warnings.sql
+\echo 'Allowing owner price changes in the cart...'
+\ir 06_cart_price_override.sql

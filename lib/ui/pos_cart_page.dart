@@ -93,6 +93,8 @@ class _PosCartPageState extends State<PosCartPage> {
   final ValueNotifier<int> _proofReviewVersion = ValueNotifier<int>(0);
   String _selectedCategory = 'All';
   final Map<String, double> _cart = {};
+  // Lite: prices the owner changed for this sale, by product id.
+  final Map<String, double> _cartPrices = {};
   bool _isProcessingCart = false;
   bool _showMobileCart = false;
   bool _isCartCollapsed = false;
@@ -228,6 +230,7 @@ class _PosCartPageState extends State<PosCartPage> {
       _invalidateDiscountApproval();
       if (qty <= 0) {
         _cart.remove(itemId);
+        _cartPrices.remove(itemId);
       } else {
         _cart[itemId] = qty;
       }
@@ -259,6 +262,7 @@ class _PosCartPageState extends State<PosCartPage> {
           productId: item.id,
           productName: item.name,
           quantity: entry.value,
+          unitPrice: _canEditPrices ? _cartPrices[item.id] : null,
         );
       }).toList();
 
@@ -344,6 +348,7 @@ class _PosCartPageState extends State<PosCartPage> {
       setState(() {
         _invalidateDiscountApproval();
         _cart.clear();
+        _cartPrices.clear();
         _showMobileCart = false;
         _discountValue = 0.0;
         _discountReason = '';
@@ -659,10 +664,176 @@ class _PosCartPageState extends State<PosCartPage> {
         final item = widget.controller.allItems.firstWhere(
           (i) => i.id == entry.key,
         );
-        total += item.price * entry.value;
+        total += _cartPrice(item) * entry.value;
       } catch (_) {}
     }
     return total;
+  }
+
+  /// Lite: only the owner may change a price for one sale.
+  bool get _canEditPrices =>
+      widget.controller.currentUserRole?.toLowerCase() == 'admin';
+
+  double _cartPrice(InventoryItem item) =>
+      (_canEditPrices ? _cartPrices[item.id] : null) ?? item.price;
+
+  Future<void> _editCartPrice(InventoryItem item) async {
+    final current = _cartPrice(item);
+    final ctrl = TextEditingController(text: current.toStringAsFixed(2));
+    String? error;
+    final result = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          void save() {
+            final value = double.tryParse(ctrl.text.trim().replaceAll(',', ''));
+            if (value == null || value < 0) {
+              setDialogState(() => error = 'Enter a price of 0 or more.');
+              return;
+            }
+            Navigator.of(dialogContext).pop(
+              double.parse(value.toStringAsFixed(2)),
+            );
+          }
+
+          return AppDialog(
+            icon: LucideIcons.tag,
+            color: _cashierAccent,
+            title: 'Change price',
+            subtitle: item.displayName,
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _cashierInk,
+                  side: BorderSide(color: Colors.grey.shade300),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('cart-price-save'),
+                onPressed: save,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _cashierAccent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('Save'),
+              ),
+            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Price for this sale only. The saved price stays '
+                  '₱${item.price.toStringAsFixed(2)} / ${item.unit}.',
+                  style: TextStyle(
+                    color: Colors.grey.shade600,
+                    fontSize: 14,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  key: const ValueKey('cart-price-field'),
+                  controller: ctrl,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onSubmitted: (_) => save(),
+                  decoration: InputDecoration(
+                    labelText: 'Price per ${item.unit}',
+                    prefixText: '₱ ',
+                    errorText: error,
+                    filled: true,
+                    fillColor: const Color(0xFFFAF8F6),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: _cashierAccent,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+    if (result == null || !mounted) return;
+    setState(() {
+      _invalidateDiscountApproval();
+      if (result == item.price) {
+        _cartPrices.remove(item.id);
+      } else {
+        _cartPrices[item.id] = result;
+      }
+    });
+  }
+
+  Widget _cartPriceLabel(InventoryItem item) {
+    final price = _cartPrice(item);
+    final changed = price != item.price;
+    final label = Text.rich(
+      TextSpan(
+        children: [
+          if (changed)
+            TextSpan(
+              text: '₱${item.price.toStringAsFixed(2)} ',
+              style: TextStyle(
+                color: Colors.grey.shade400,
+                decoration: TextDecoration.lineThrough,
+              ),
+            ),
+          TextSpan(
+            text: '₱${price.toStringAsFixed(2)} / ${item.unit}',
+            style: TextStyle(
+              color: changed ? _cashierAccent : Colors.grey.shade500,
+              fontWeight: changed ? FontWeight.w600 : FontWeight.normal,
+            ),
+          ),
+        ],
+      ),
+      style: const TextStyle(fontSize: 11),
+    );
+    if (!_canEditPrices) return label;
+    return Tooltip(
+      message: 'Change the price for this sale',
+      child: InkWell(
+        key: ValueKey('cart-price-${item.id}'),
+        onTap: _isProcessingCart ? null : () => _editCartPrice(item),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              label,
+              const SizedBox(width: 5),
+              Icon(LucideIcons.pencil, size: 11, color: Colors.grey.shade600),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   DiscountMode get _selectedDiscountMode =>
@@ -2807,6 +2978,9 @@ class _PosCartPageState extends State<PosCartPage> {
         price = dbItem.price;
         unit = dbItem.unit;
       } catch (_) {}
+      // The price the sale was made at (the owner may have changed it).
+      price = item.unitPrice ?? price;
+      unit = item.unit ?? unit;
 
       double itemTotal = price * item.quantity;
       subtotal += itemTotal;
@@ -5260,7 +5434,7 @@ class _PosCartPageState extends State<PosCartPage> {
                                               ),
                                             ),
                                             Text(
-                                              "₱${(item.price * qty).toStringAsFixed(2)}",
+                                              "₱${(_cartPrice(item) * qty).toStringAsFixed(2)}",
                                               style: const TextStyle(
                                                 color: _cashierAccent,
                                                 fontWeight: FontWeight.bold,
@@ -5273,13 +5447,7 @@ class _PosCartPageState extends State<PosCartPage> {
                                         const SizedBox(height: 4),
                                         Row(
                                           children: [
-                                            Text(
-                                              "₱${item.price.toStringAsFixed(2)} / ${item.unit}",
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.grey.shade500,
-                                              ),
-                                            ),
+                                            _cartPriceLabel(item),
                                           ],
                                         ),
                                         const SizedBox(height: 12),
